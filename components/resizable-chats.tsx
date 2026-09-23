@@ -46,7 +46,6 @@ export function ResizableChats({ children, onNewChat, activeChatId }: { children
   useEffect(() => { try { localStorage.setItem(HEIGHT_KEY, String(height)); } catch { /* Optional client preference. */ } }, [height]);
   useEffect(() => { try { localStorage.setItem(COLLAPSED_KEY, String(collapsed)); } catch { /* Optional client preference. */ } }, [collapsed]);
   useEffect(() => {
-    if (activeChatId && activeChatId !== previousActive.current) setCollapsed(false);
     previousActive.current = activeChatId;
   }, [activeChatId]);
 

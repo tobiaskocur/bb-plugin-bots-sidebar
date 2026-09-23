@@ -21,6 +21,9 @@ const START_MARKER = /^\[bb-bot-start:([a-f0-9-]{36})\]/;
 const sha256 = (content: string) => createHash("sha256").update(content).digest("hex");
 
 export default async function plugin(bb: BbPluginApi) {
+  bb.settings.define({
+    showChats: { type: "boolean", label: "Show Chats panel", description: "List unassigned conversations below the bots.", default: false },
+  });
   const store = createBotStore(bb);
   const publish = () => bb.realtime.publish(CHANGED, { updatedAt: Date.now() });
   const state = createPrivateBotState(bb, store, publish);

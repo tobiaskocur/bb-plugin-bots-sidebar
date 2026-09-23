@@ -13,6 +13,7 @@ import {
   useRealtimeConnectionState,
   useRpc,
   useBbNavigate,
+  useSettings,
 } from "@get-bb/plugin-sdk/app";
 import type {
   NewThreadRequest,
@@ -856,7 +857,7 @@ function BotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
           <button type="button" className="h-5 rounded px-1.5 text-[9px] text-muted-foreground hover:bg-state-hover" aria-pressed={showHidden} onClick={() => setShowHidden((current) => !current)}>{hiddenBots.length} hidden</button>
         </div> : null}
       </div>
-      <ResizableChats activeChatId={activeThreadId && !owners.has(activeThreadId) ? activeThreadId : null} onNewChat={() => {
+      {useSettings().values?.showChats === true ? <ResizableChats activeChatId={activeThreadId && !owners.has(activeThreadId) ? activeThreadId : null} onNewChat={() => {
         actions.openNewThread({ ...(personalProjectId ? { projectId: personalProjectId } : {}), focusPrompt: true });
         onNavigate();
       }}>
@@ -864,7 +865,7 @@ function BotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
           {chatsTree.recent.filter((thread) => !locallyArchived.has(thread.id)).map(renderChat)}
           {chatsTree.other.length ? <li><button type="button" className="flex min-h-7 w-full items-center gap-1 rounded-md px-1 text-left text-[10px] text-muted-foreground hover:bg-state-hover" aria-expanded={showOtherChats} aria-controls={chatsOtherId} onClick={() => setShowOtherChats((current) => !current)}><span className={showOtherChats ? "rotate-90" : ""}><TinyIcon name="chevron" /></span>{chatsTree.other.length} Other</button><ul id={chatsOtherId} hidden={!showOtherChats}>{showOtherChats ? chatsTree.other.filter((thread) => !locallyArchived.has(thread.id)).map(renderChat) : null}</ul></li> : null}
         </ul>
-      </ResizableChats>
+      </ResizableChats> : null}
       {editingSection ? <RenameConversationDialog title={editingSection.name} heading="Rename section" description="Choose the section name shown in the sidebar." onClose={() => setEditingSection(null)} onSave={async (name) => {
         await rpc.call("section_update", { sectionId: editingSection.id, name }); refresh();
       }} /> : null}
