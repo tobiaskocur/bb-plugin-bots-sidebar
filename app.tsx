@@ -790,7 +790,7 @@ function BotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
   }
 
   const chatsTree = useMemo(() => conversationTree(
-    sidebar.threads.filter((thread) => !owners.has(thread.id) && !locallyArchived.has(thread.id)),
+    sidebar.threads.filter((thread) => !thread.isHidden && !owners.has(thread.id) && !locallyArchived.has(thread.id)),
     null, activeThreadId, 8,
   ), [sidebar.threads, owners, activeThreadId, locallyArchived]);
   const renderChat = (thread: PluginSidebarThread) => <RecentRow key={thread.id} thread={thread} childrenByParent={chatsTree.childrenByParent} activePath={chatsTree.activePath} actions={actions} activeThreadId={activeThreadId} onNavigate={onNavigate} onAssign={setAssigning} onConversationDrag={(row, event) => { if (!owners.has(row.id) && !assignmentRequests.current.has(row.id)) conversationDrop.begin(row, event); }} draggingThreadId={conversationDrop.drag?.threadId ?? null} onArchive={archiveThread} />;
