@@ -6,19 +6,18 @@ import { useConversationDrop } from "./hooks/use-conversation-drop";
 import { useConversationReorder } from "./hooks/use-conversation-reorder";
 import {
   definePluginApp,
-  experimental_useSidebarThreadActions,
   experimental_useSidebarThreadSplit,
   experimental_useSidebarThreads,
   useRealtime,
   useRealtimeConnectionState,
   useRpc,
   useBbNavigate,
+  useSdk,
   useSettings,
 } from "@get-bb/plugin-sdk/app";
 import type {
   NewThreadRequest,
   PluginSidebarThread,
-  PluginSidebarThreadActions,
   PluginThreadListProps,
 } from "@get-bb/plugin-sdk/app";
 import type { BotAvatar, BotMetadata, BotSection, ProjectOwner, rpcContract } from "./contract";
@@ -36,7 +35,7 @@ import { Input } from "@/components/ui/input";
 import { RenameConversationDialog } from "@/components/rename-conversation-dialog";
 import { ConversationStatusIcon } from "@/components/conversation-status-icon";
 import { BotActivityBadge } from "@/components/bot-activity-badge";
-import { ConversationArchiveButton } from "@/components/conversation-archive-button";
+import { ConversationArchiveButton, useArchiveConversationAction } from "@/components/conversation-archive-button";
 import { BotNewConversationButton } from "@/components/bot-new-conversation-button";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ResizableChats } from "@/components/resizable-chats";
@@ -310,15 +309,32 @@ function RowContextMenu({ children, items }: { children: ReactElement; items: Me
   </ContextMenu.Root>;
 }
 
+/** Row actions BB exposes as navigation and SDK thread writes. */
+type ConversationActions = {
+  open(threadId: string, options?: { split?: boolean }): void;
+  setRead(threadId: string, read: boolean): Promise<void>;
+  rename(threadId: string, title: string): Promise<void>;
+};
+function useConversationActions(): ConversationActions {
+  const navigate = useBbNavigate();
+  const sdk = useSdk();
+  return useMemo(() => ({
+    open: (threadId, options) => navigate.toThread(threadId, options),
+    setRead: async (threadId, read) => { await (read ? sdk.threads.markRead({ threadId }) : sdk.threads.markUnread({ threadId })); },
+    rename: async (threadId, title) => { await sdk.threads.update({ threadId, title }); },
+  }), [navigate, sdk]);
+}
+
 function ConversationContextMenu({ children, thread, actions, onNavigate, onResetContext, items = [] }: {
   children: ReactElement;
   thread: PluginSidebarThread;
-  actions: PluginSidebarThreadActions;
+  actions: ConversationActions;
   onNavigate: () => void;
   onResetContext: (thread: PluginSidebarThread) => void;
   items?: MenuItem[];
 }) {
   const [renaming, setRenaming] = useState(false);
+  const archive = useArchiveConversationAction(thread);
   return <>
     <RowContextMenu items={[
       ...items,
@@ -326,7 +342,7 @@ function ConversationContextMenu({ children, thread, actions, onNavigate, onRese
       { label: "Open in split", action: () => { actions.open(thread.id, { split: true }); onNavigate(); } },
       { label: thread.isUnread ? "Mark as read" : "Mark as unread", action: () => { void actions.setRead(thread.id, thread.isUnread); } },
       { label: "Reset context…", action: () => onResetContext(thread) },
-      { label: "Archive conversation", action: () => actions.archive(thread.id) },
+      { label: "Archive conversation", disabled: !archive || archive.disabled, action: () => { void archive?.run(); } },
     ]}>{children}</RowContextMenu>
     {renaming ? <RenameConversationDialog title={thread.title ?? thread.titleFallback ?? "Untitled conversation"} onSave={(title) => actions.rename(thread.id, title)} onClose={() => setRenaming(false)} /> : null}
   </>;
@@ -356,7 +372,7 @@ function BranchToggle({ title, count, expanded, childrenId, onToggle }: { title:
 type ReorderConversation = (threadId: string, targetThreadId: string, position: "before" | "after") => void;
 
 function ThreadRow({ thread, siblings, childrenByParent, activePath, actions, activeThreadId, onNavigate, onReorder, onNewInWorktree, onFork, onNest, onArchive, onResetContext, reorderDrag }: {
-  thread: PluginSidebarThread; siblings: PluginSidebarThread[]; childrenByParent: Map<string, PluginSidebarThread[]>; activePath: Set<string>; actions: PluginSidebarThreadActions; activeThreadId: string | null; onNavigate: () => void; onReorder: ReorderConversation; onNewInWorktree: (thread: PluginSidebarThread) => void; onFork: (thread: PluginSidebarThread) => void; onNest: (threadId: string, parentThreadId: string) => void; onArchive: (threadId: string) => void; onResetContext: (thread: PluginSidebarThread) => void; reorderDrag: ReturnType<typeof useConversationReorder>;
+  thread: PluginSidebarThread; siblings: PluginSidebarThread[]; childrenByParent: Map<string, PluginSidebarThread[]>; activePath: Set<string>; actions: ConversationActions; activeThreadId: string | null; onNavigate: () => void; onReorder: ReorderConversation; onNewInWorktree: (thread: PluginSidebarThread) => void; onFork: (thread: PluginSidebarThread) => void; onNest: (threadId: string, parentThreadId: string) => void; onArchive: (threadId: string) => void; onResetContext: (thread: PluginSidebarThread) => void; reorderDrag: ReturnType<typeof useConversationReorder>;
 }) {
   const split = experimental_useSidebarThreadSplit(thread.id);
   const children = childrenByParent.get(thread.id) ?? [];
@@ -394,7 +410,7 @@ function ThreadRow({ thread, siblings, childrenByParent, activePath, actions, ac
       <a {...split.splitProps} onPointerDown={(event) => { split.splitProps.onPointerDown?.(event); reorderDrag.begin(thread, event); }} ref={branch.rowRef} role="link" tabIndex={0} aria-current={activeThreadId === thread.id ? "page" : undefined} onKeyDown={(event) => { if (event.key === "Enter") { actions.open(thread.id, { split: event.metaKey || event.ctrlKey }); onNavigate(); } }} data-sidebar-thread-shortcut-target="" data-sidebar-thread-id={thread.id} className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 py-1 pr-1" onClick={(event) => { event.preventDefault(); actions.open(thread.id, { split: event.metaKey || event.ctrlKey }); onNavigate(); }}>
         <ConversationStatusIcon thread={thread} /><span className="min-w-0 flex-1 truncate">{title}</span>
       </a>
-      <ConversationArchiveButton thread={thread} actions={actions} onArchive={onArchive} />
+      <ConversationArchiveButton thread={thread} onArchive={onArchive} />
       <BranchToggle title={title} count={children.length} expanded={branch.expanded} childrenId={branch.childrenId} onToggle={branch.toggle} />
     </div>
   </ConversationContextMenu>{children.length ? <ul id={branch.childrenId} className="conversation-children" hidden={!branch.expanded}>{branch.expanded ? children.map((child) => <ThreadRow key={child.id} thread={child} siblings={children} childrenByParent={childrenByParent} activePath={activePath} actions={actions} activeThreadId={activeThreadId} onNavigate={onNavigate} onReorder={onReorder} onNewInWorktree={onNewInWorktree} onFork={onFork} onNest={onNest} onArchive={onArchive} onResetContext={onResetContext} reorderDrag={reorderDrag} />) : null}</ul> : null}</li>;
@@ -433,7 +449,7 @@ function BotGroup({
   threads: PluginSidebarThread[];
   selected: boolean;
   activeThreadId: string | null;
-  actions: PluginSidebarThreadActions;
+  actions: ConversationActions;
   topicsVisible: boolean;
   onToggleTopics: () => void;
   onEdit: (tab?: EditorTab) => void;
@@ -522,7 +538,7 @@ function RecentRow({
   thread: PluginSidebarThread;
   childrenByParent: Map<string, PluginSidebarThread[]>;
   activePath: Set<string>;
-  actions: PluginSidebarThreadActions;
+  actions: ConversationActions;
   activeThreadId: string | null;
   onNavigate: () => void;
   onAssign: (thread: PluginSidebarThread) => void;
@@ -567,7 +583,7 @@ function RecentRow({
           <span className="block truncate text-[8px] leading-[10px] text-muted-foreground">{detail}</span>
         </span>
       </a>
-      <ConversationArchiveButton thread={thread} actions={actions} onArchive={onArchive} />
+      <ConversationArchiveButton thread={thread} onArchive={onArchive} />
       <BranchToggle title={title} count={children.length} expanded={branch.expanded} childrenId={branch.childrenId} onToggle={branch.toggle} />
       </div>
       </ConversationContextMenu>
@@ -578,7 +594,7 @@ function RecentRow({
 
 function BotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
   const sidebar = experimental_useSidebarThreads();
-  const actions = experimental_useSidebarThreadActions();
+  const actions = useConversationActions();
   const navigate = useBbNavigate();
   const portalScope = usePortalScopeProps();
   const [conversation, setConversation] = useState<ConversationTarget | null>(null);
@@ -887,7 +903,7 @@ function BotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
         </div> : null}
       </div>
       {useSettings().values?.showChats === true ? <ResizableChats activeChatId={activeThreadId && !owners.has(activeThreadId) ? activeThreadId : null} onNewChat={() => {
-        actions.openNewThread({ ...(personalProjectId ? { projectId: personalProjectId } : {}), focusPrompt: true });
+        navigate.toCompose({ ...(personalProjectId ? { projectId: personalProjectId } : {}), focusPrompt: true });
         onNavigate();
       }}>
         <ul>

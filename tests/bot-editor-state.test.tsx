@@ -14,8 +14,8 @@ type Update = z.infer<typeof rpcContract.bot_update.input>;
 async function mount({ update, prepareFailures = 0, expectFailure = false }: { update?: (input: Update) => BotMetadata | Promise<BotMetadata>; prepareFailures?: number; expectFailure?: boolean } = {}) {
   let current: BotMetadata = { ...bot, id: "remote-bot", name: "Remote bot", hostId: "remote", stateReady: false, soul: "Stale cached identity" };
   const onNavigate = vi.fn();
-  const slot = renderSlot(app.threadLists[0]!, { activeThreadId: "main", activeProjectId: "project", isCompactViewport: false, onNavigate, searchQuery: "", Original: () => null }, {
-    sidebarThreads: { projects: [{ id: "project", name: "Unrelated checkout", isPersonal: false }], threads: [thread("main", 100)] },
+  const slot = renderSlot(app.threadLists[0]!, { activeThreadId: "main", activeProjectId: "project", isCompactViewport: false, onNavigate, searchQuery: "" }, {
+    sidebarThreads: { projects: [{ id: "project", name: "Unrelated checkout", isPersonal: false, href: "#", settingsHref: "#" }], threads: [thread("main", 100)] },
     rpc: {
       bots_list: () => ({ bots: [{ ...current }], hosts: [], sections: [], projects: [], warnings: [], personalProjectId, threadBindings: [{ botId: current.id, threadId: "main" }] }),
       bot_prepare: () => {

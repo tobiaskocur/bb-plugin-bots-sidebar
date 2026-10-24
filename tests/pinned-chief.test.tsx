@@ -7,7 +7,7 @@ const app = await loadPluginApp(() => import("../app"));
 afterEach(() => { cleanup(); localStorage.clear(); });
 async function mount(chiefName = "Chief", socratesName = "Sokrates", tutorName = "Tutor") {
   const bots = [{ ...bot, id: "socrates", name: socratesName, sectionId: "helpers" }, { ...bot, id: "tutor", name: tutorName, sectionId: "helpers" }, { ...bot, id: "reviewer", name: "Reviewer", sectionId: "helpers" }, { ...bot, id: "chief", name: chiefName, mainThreadId: "chief-chat" }];
-  const slot = renderSlot(app.threadLists[0]!, { activeThreadId: "socrates-chat", activeProjectId: personalProjectId, isCompactViewport: false, onNavigate: vi.fn(), searchQuery: "", Original: () => null }, {
+  const slot = renderSlot(app.threadLists[0]!, { activeThreadId: "socrates-chat", activeProjectId: personalProjectId, isCompactViewport: false, onNavigate: vi.fn(), searchQuery: "" }, {
     sidebarThreads: { projects: [], threads: [thread("chief-chat", 1), thread("socrates-chat", 2), thread("tutor-chat", 3)] },
     rpc: { bots_list: () => ({ bots, sections: [{ id: "helpers", name: "Helpers", order: 0 }], projects: [], hosts: [], warnings: [], personalProjectId, threadBindings: [{ botId: "chief", threadId: "chief-chat" }, { botId: "socrates", threadId: "socrates-chat" }, { botId: "tutor", threadId: "tutor-chat" }] }) },
   });

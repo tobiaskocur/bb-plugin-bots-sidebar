@@ -16,10 +16,10 @@ async function mount() {
   const sections = [{ id: "first", name: "First", order: 0 }, { id: "second", name: "Second", order: 1 }];
   const slot = renderSlot(app.threadLists[0]!, {
     activeThreadId: "main-one", activeProjectId: "one", isCompactViewport: false,
-    onNavigate: vi.fn(), searchQuery: "", Original: () => null,
+    onNavigate: vi.fn(), searchQuery: "",
   }, {
     sidebarThreads: {
-      projects: [{ id: "project", name: "Shared project", isPersonal: false }],
+      projects: [{ id: "project", name: "Shared project", isPersonal: false, href: "#", settingsHref: "#" }],
       threads: bots.map((bot) => thread(bot.mainThreadId, 100)),
     },
     rpc: {
@@ -169,7 +169,7 @@ it("removes Move main and keeps ordinary new conversations cancellable", async (
   expect(slot.queryByRole("menuitem", { name: "Move main…" })).toBeNull();
   fireEvent.click(await slot.findByRole("menuitem", { name: "New conversation…" }));
   const dialog = await slot.findByRole("dialog", { name: "New conversation" });
-  expect(slot.inspection.sidebarActionCalls).toEqual([]);
+  expect(slot.inspection.navigateCalls).toEqual([]);
   expect(slot.getByTestId("bb-new-thread-composer").getAttribute("data-default-project-id")).toBe(personalProjectId);
   fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
   await waitFor(() => expect(slot.queryByRole("dialog")).toBeNull());

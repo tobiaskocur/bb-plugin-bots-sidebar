@@ -87,8 +87,8 @@ const app = await loadPluginApp(() => import("../app"));
 it("shows collapsed activity at the avatar without mixing bot ownership or changing child disclosure", async () => {
   const onNavigate = vi.fn();
   const rows = [running("main"), { ...running("child"), parentThreadId: "main" }, running("topic"), running("second-topic"), running("another-bot"), running("unassigned")];
-  const slot = renderSlot(app.threadLists[0]!, { activeThreadId: null, activeProjectId: "project", isCompactViewport: false, onNavigate, searchQuery: "", Original: () => null }, {
-    sidebarThreads: { projects: [{ id: "project", name: "Shared project", isPersonal: false }], threads: rows },
+  const slot = renderSlot(app.threadLists[0]!, { activeThreadId: null, activeProjectId: "project", isCompactViewport: false, onNavigate, searchQuery: "" }, {
+    sidebarThreads: { projects: [{ id: "project", name: "Shared project", isPersonal: false, href: "#", settingsHref: "#" }], threads: rows },
     rpc: { bots_list: () => ({ bots: [bot, { ...bot, id: "other-bot", name: "Other bot", mainThreadId: "another-bot" }], hosts: [], sections: [], projects: [], personalProjectId, warnings: [], threadBindings: rows.filter(row => row.id !== "unassigned").map(row => ({ threadId: row.id, botId: row.id === "another-bot" ? "other-bot" : bot.id })) }) },
   });
   await slot.findByText(bot.name);
@@ -101,6 +101,6 @@ it("shows collapsed activity at the avatar without mixing bot ownership or chang
   expect(slot.queryByText("Conversation child")).toBeNull();
   fireEvent.click(slot.getByRole("button", { name: "Expand children of Conversation main" }));
   expect(slot.getByText("Conversation child")).toBeTruthy();
-  expect(slot.inspection.sidebarActionCalls).toEqual([]);
+  expect(slot.inspection.navigateCalls).toEqual([]);
   expect(onNavigate).not.toHaveBeenCalled();
 });

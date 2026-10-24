@@ -10,7 +10,7 @@ afterEach(cleanup);
 it("shows/counts/navigates only standalone chats, even when a task chat is selected and ordered first", async () => {
   const rows = [thread("standalone", 100), thread("task", 300, { isUnread: true, indicator: "runtime" }), thread("task-child", 400, { parentThreadId: "task", indicator: "runtime" })];
   const slot = renderSlot(app.threadLists[0]!, {
-    activeThreadId: "task", activeProjectId: "project", isCompactViewport: false, onNavigate() {}, searchQuery: "", Original: () => null,
+    activeThreadId: "task", activeProjectId: "project", isCompactViewport: false, onNavigate() {}, searchQuery: "",
   }, {
     sidebarThreads: { projects: [], threads: rows },
     rpc: { bots_list: () => ({ bots: [{ ...bot, threadOrder: ["task", "standalone"] }], hosts: [], sections: [], projects: [], warnings: [], personalProjectId,
@@ -24,6 +24,6 @@ it("shows/counts/navigates only standalone chats, even when a task chat is selec
   for (const id of ["task", "task-child"]) expect(slot.container.querySelector(`[data-sidebar-thread-id="${id}"]`)).toBeNull();
   expect(group.querySelectorAll('[data-sidebar-thread-id]')).toHaveLength(1);
   fireEvent.click(slot.getByRole("button", { name: /^Test bot/ }));
-  expect(slot.inspection.sidebarActionCalls).toContainEqual({ method: "open", threadId: "standalone" });
+  expect(slot.inspection.navigateCalls).toContainEqual({ method: "toThread", threadId: "standalone" });
   expect(slot.inspection.rpcCalls.some(call => call.method !== "bots_list")).toBe(false);
 });

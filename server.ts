@@ -230,6 +230,7 @@ export default async function plugin(bb: BbPluginApi) {
   }
   const contextOwner = (ctx: PluginAgentConfigurationContext) => owner(ctx.thread);
   bb.providers.experimental_contributeEnv("pi", async ({ threadId }) => {
+    if (!threadId) return []; // Provider processes without a thread (model catalog) belong to no bot.
     const thread = await bb.sdk.threads.get({ threadId });
     return owner(thread) === REVERSE_ENGINEER_BOT_ID
       ? [{ name: "PI_BB_ENABLE_REA", value: "1", reason: "Enable REA for the Reverse Engineer bot" }]

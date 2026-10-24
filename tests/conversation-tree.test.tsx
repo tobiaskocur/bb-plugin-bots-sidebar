@@ -22,12 +22,12 @@ async function mount(personal: boolean, older = false) {
     const [activeThreadId, setActiveThreadId] = useState(older ? "main" : "root");
     return <>
       <button onClick={() => setActiveThreadId("grandchild")}>Navigate grandchild</button>
-      <Sidebar activeThreadId={activeThreadId} activeProjectId={projectId} isCompactViewport={false} onNavigate={() => {}} searchQuery="" Original={() => null} />
+      <Sidebar activeThreadId={activeThreadId} activeProjectId={projectId} isCompactViewport={false} onNavigate={() => {}} searchQuery="" />
     </>;
   }
   const slot = renderSlot({ component: Host }, {}, {
     settings: { showChats: true },
-    sidebarThreads: { projects: [{ id: projectId, name: "Test project", isPersonal: personal }], threads: rows },
+    sidebarThreads: { projects: [{ id: projectId, name: "Test project", isPersonal: personal, href: "#", settingsHref: "#" }], threads: rows },
     rpc: { bots_list: () => ({ personalProjectId, bots: personal ? [] : [bot], sections: [], hosts: [], projects: [{ id: "project", name: "Test project" }], warnings: [], threadBindings: personal ? [] : rows.filter((row) => !row.parentThreadId).map((row) => ({ threadId: row.id, botId: bot.id })) }) },
   });
   await slot.findByText(personal ? "Chats" : "Test bot");
@@ -54,7 +54,7 @@ it.each([false, true])("children default closed and form nested, independently c
   fireEvent.click(slot.getByRole("button", { name: "Collapse children of Conversation root" }));
   expect(slot.queryByText("Conversation child")).toBeNull();
   expect(slot.queryByText("Conversation grandchild")).toBeNull();
-  expect(slot.inspection.sidebarActionCalls).toEqual([]);
+  expect(slot.inspection.navigateCalls).toEqual([]);
 });
 
 it.each([false, true])("reveals and highlights the current chat without expanding unrelated branches (personal=%s)", async (personal) => {

@@ -15,11 +15,10 @@ async function mount(assigned: boolean, clearContext = vi.fn(async () => ({ ok: 
     isCompactViewport: false,
     onNavigate: vi.fn(),
     searchQuery: "",
-    Original: () => null,
   }, {
     settings: { showChats: true },
     sidebarThreads: {
-      projects: [{ id: row.projectId, name: "Project", isPersonal: !assigned }],
+      projects: [{ id: row.projectId, name: "Project", isPersonal: !assigned, href: "#", settingsHref: "#" }],
       threads: [row],
     },
     rpc: {
