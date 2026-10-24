@@ -12,8 +12,8 @@
     "build": "bb plugin build"
   },
   "engines": {
-    "bb": ">=0.42",
-    "bbPluginSdk": ">=0.4.47"
+    "bb": ">=0.47",
+    "bbPluginSdk": ">=0.6.79"
   },
   "bb": {
     "name": "Bots Sidebar",

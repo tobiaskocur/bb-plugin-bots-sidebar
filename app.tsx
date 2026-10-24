@@ -59,6 +59,8 @@ import { ResetConversationContextDialog, ThreadContextReset } from "./components
 import { MEMORY_MAX_CHARS } from "./lib/memory-limit";
 import "./style.css";
 
+/** How long an archived row stays hidden while BB confirms and applies the archive. */
+const ARCHIVE_PENDING_MS = 8_000;
 const MENU_ITEM_CLASS = "bot-menu-item cursor-default select-none rounded-sm px-2 py-1.5 text-xs outline-none data-[disabled]:opacity-40";
 
 type HostOption = { id: string; name: string; connected: boolean };
@@ -312,15 +314,17 @@ function RowContextMenu({ children, items }: { children: ReactElement; items: Me
 /** Row actions BB exposes as navigation and SDK thread writes. */
 type ConversationActions = {
   open(threadId: string, options?: { split?: boolean }): void;
-  setRead(threadId: string, read: boolean): Promise<void>;
+  setRead(threadId: string, read: boolean): void;
   rename(threadId: string, title: string): Promise<void>;
 };
-function useConversationActions(): ConversationActions {
+function useConversationActions(onError: (cause: unknown) => void): ConversationActions {
   const navigate = useBbNavigate();
   const sdk = useSdk();
+  const reportError = useRef(onError);
+  reportError.current = onError;
   return useMemo(() => ({
     open: (threadId, options) => navigate.toThread(threadId, options),
-    setRead: async (threadId, read) => { await (read ? sdk.threads.markRead({ threadId }) : sdk.threads.markUnread({ threadId })); },
+    setRead: (threadId, read) => { (read ? sdk.threads.markRead({ threadId }) : sdk.threads.markUnread({ threadId })).catch((cause: unknown) => reportError.current(cause)); },
     rename: async (threadId, title) => { await sdk.threads.update({ threadId, title }); },
   }), [navigate, sdk]);
 }
@@ -340,7 +344,7 @@ function ConversationContextMenu({ children, thread, actions, onNavigate, onRese
       ...items,
       { label: "Rename…", action: () => setRenaming(true) },
       { label: "Open in split", action: () => { actions.open(thread.id, { split: true }); onNavigate(); } },
-      { label: thread.isUnread ? "Mark as read" : "Mark as unread", action: () => { void actions.setRead(thread.id, thread.isUnread); } },
+      { label: thread.isUnread ? "Mark as read" : "Mark as unread", action: () => actions.setRead(thread.id, thread.isUnread) },
       { label: "Reset context…", action: () => onResetContext(thread) },
       { label: "Archive conversation", disabled: !archive || archive.disabled, action: () => { void archive?.run(); } },
     ]}>{children}</RowContextMenu>
@@ -594,7 +598,7 @@ function RecentRow({
 
 function BotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
   const sidebar = experimental_useSidebarThreads();
-  const actions = useConversationActions();
+  const actions = useConversationActions(cause => setActionError(cause instanceof Error ? cause.message : String(cause)));
   const navigate = useBbNavigate();
   const portalScope = usePortalScopeProps();
   const [conversation, setConversation] = useState<ConversationTarget | null>(null);
@@ -640,6 +644,15 @@ function BotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
     setDroppedConversation(null);
   }, [droppedConversation, shownTopicBots, threadBindings, sidebar.threads]);
   const [locallyArchived, setLocallyArchived] = useState<Set<string>>(() => new Set());
+  const archiveTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  useEffect(() => () => { for (const timer of archiveTimers.current) clearTimeout(timer); }, []);
+  // Native state wins once the archive lands; an Undo then restores the rows normally.
+  useEffect(() => setLocallyArchived(current => {
+    if (!current.size) return current;
+    const live = new Set(sidebar.threads.filter(thread => !thread.isArchived).map(thread => thread.id));
+    const next = new Set([...current].filter(id => live.has(id)));
+    return next.size === current.size ? current : next;
+  }), [sidebar.threads]);
   const [draggedBotId, setDraggedBotId] = useState<string | null>(null);
   const preparing = useRef(false);
   const projectCatalog = JSON.stringify(sidebar.projects.map(({ id, name, isPersonal }) => [id, name, isPersonal]));
@@ -700,6 +713,12 @@ function BotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
       for (const row of sidebar.threads) if (row.parentThreadId === parent && !archived.has(row.id)) { archived.add(row.id); pending.push(row.id); }
     }
     setLocallyArchived(current => new Set([...current, ...archived]));
+    // A cancelled confirmation or failed archive never lands: show the rows again.
+    const timer = setTimeout(() => {
+      archiveTimers.current.delete(timer);
+      setLocallyArchived(current => new Set([...current].filter(id => !archived.has(id))));
+    }, ARCHIVE_PENDING_MS);
+    archiveTimers.current.add(timer);
   }
   function nestConversation(threadId: string, parentThreadId: string) {
     run(async () => { await rpc.call("conversation_nest", { threadId, parentThreadId }); await refresh(); });

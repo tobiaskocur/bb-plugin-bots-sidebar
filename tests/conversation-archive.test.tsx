@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { archiveThreadActions, bot, personalProjectId, thread } from "./fixtures";
 
@@ -67,4 +67,16 @@ it("archives a main child, never the bot identity or main pointer", async () => 
   fireEvent.click(slot.getByRole("button", { name: "Archive Conversation main-child" }));
   expect(archived).toEqual(["main-child"]);
   expect(slot.inspection.rpcCalls.map(call => call.method)).toEqual(["bots_list"]);
+});
+
+it("shows the rows again when the native archive never lands (cancelled confirmation or failure)", async () => {
+  const { slot, archived } = await mount(false);
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(slot.getByRole("button", { name: "Archive Conversation root" }));
+    expect(archived).toEqual(["root"]);
+    expect(slot.container.querySelector('[data-sidebar-thread-id="root"]')).toBeNull();
+    await act(async () => { vi.advanceTimersByTime(8_000); });
+    expect(slot.container.querySelector('[data-sidebar-thread-id="root"]')).not.toBeNull();
+  } finally { vi.useRealTimers(); }
 });
