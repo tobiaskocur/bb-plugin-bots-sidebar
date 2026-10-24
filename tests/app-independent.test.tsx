@@ -34,6 +34,7 @@ async function mount({
   const slot = renderSlot(app.threadLists[0]!, {
     activeThreadId, activeProjectId: "project", isCompactViewport: false, onNavigate, searchQuery: "", Original: () => null,
   }, {
+    settings: { showChats: true },
     sidebarThreads: { projects: [
       { id: "project", name: "Shared project", isPersonal: false },
       { id: "second", name: "Second project", isPersonal: false },

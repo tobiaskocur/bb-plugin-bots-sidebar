@@ -13,6 +13,7 @@ async function mount(personal: boolean) {
   ].map(row => ({ ...row, projectId: personal ? personalProjectId : "project" }));
   const onNavigate = vi.fn();
   const slot = renderSlot(app.threadLists[0]!, { activeThreadId: "root", activeProjectId: rows[0]!.projectId, isCompactViewport: false, onNavigate, searchQuery: "", Original: () => null }, {
+    settings: { showChats: true },
     sidebarThreads: { projects: [{ id: rows[0]!.projectId, name: "Project", isPersonal: personal }], threads: rows },
     rpc: { bots_list: () => ({ bots: personal ? [] : [bot], personalProjectId, hosts: [], sections: [], projects: [], warnings: [], threadBindings: personal ? [] : rows.filter(row => !row.parentThreadId).map(row => ({ threadId: row.id, botId: bot.id })) }) },
   });

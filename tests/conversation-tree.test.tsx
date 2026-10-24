@@ -26,6 +26,7 @@ async function mount(personal: boolean, older = false) {
     </>;
   }
   const slot = renderSlot({ component: Host }, {}, {
+    settings: { showChats: true },
     sidebarThreads: { projects: [{ id: projectId, name: "Test project", isPersonal: personal }], threads: rows },
     rpc: { bots_list: () => ({ personalProjectId, bots: personal ? [] : [bot], sections: [], hosts: [], projects: [{ id: "project", name: "Test project" }], warnings: [], threadBindings: personal ? [] : rows.filter((row) => !row.parentThreadId).map((row) => ({ threadId: row.id, botId: bot.id })) }) },
   });

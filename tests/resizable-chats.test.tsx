@@ -42,12 +42,14 @@ it("resizes with pointer drag and clamps both ends", () => {
   expect(localStorage.getItem("bots:chats-height")).toBe("80");
 });
 
-it("reopens on navigation to another chat but allows deliberate collapse of the current one", () => {
+it("preserves deliberate collapse when navigating between chats", () => {
   const view = render(<ResizableChats activeChatId="one" onNewChat={() => {}}>{content}</ResizableChats>);
   fireEvent.click(view.getByRole("button", { name: "Chats" }));
   view.rerender(<ResizableChats activeChatId="one" onNewChat={() => {}}>{content}</ResizableChats>);
   expect(view.queryByText("A chat")).toBeNull();
   view.rerender(<ResizableChats activeChatId="two" onNewChat={() => {}}>{content}</ResizableChats>);
+  expect(view.queryByText("A chat")).toBeNull();
+  fireEvent.click(view.getByRole("button", { name: "Chats" }));
   expect(view.getByText("A chat")).toBeTruthy();
 });
 

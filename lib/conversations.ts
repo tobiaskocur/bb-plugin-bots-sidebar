@@ -1,6 +1,25 @@
 import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import { orderConversations } from "./conversation-order";
 
+/** Task ownership is presentation scope, independent of bot identity and private state. */
+export function standaloneConversations<T extends { id: string; parentThreadId?: string | null; sourceThreadId?: string | null; originPluginId?: string | null }>(threads: readonly T[], taskThreadIds: readonly string[] = []): T[] {
+  const tasks = new Set(taskThreadIds);
+  const byId = new Map(threads.map(row => [row.id, row]));
+  return threads.filter(thread => {
+    const pending = [thread.id], visited = new Set<string>();
+    while (pending.length) {
+      const id = pending.pop()!;
+      if (visited.has(id)) continue;
+      visited.add(id);
+      const row = byId.get(id);
+      if (tasks.has(id) || row?.originPluginId === "task-threads") return false;
+      if (row?.parentThreadId) pending.push(row.parentThreadId);
+      if (row?.sourceThreadId) pending.push(row.sourceThreadId);
+    }
+    return true;
+  });
+}
+
 const WORKING_INDICATORS = new Set(["runtime", "workflow", "background-agent", "background-command", "plan-mode", "goal", "working-draft"]);
 
 export function isWorking(thread: PluginSidebarThread): boolean {

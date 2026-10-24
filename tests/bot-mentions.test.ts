@@ -1,5 +1,6 @@
 import { afterEach, expect, it } from "vitest";
 import { BOT_MENTION_LIMIT } from "../lib/bot-mentions";
+import { BOT_GUIDANCE, BOT_TASK_GUIDANCE } from "../lib/bot-instructions";
 import { backend } from "./backend-fixture";
 
 const instances: Awaited<ReturnType<typeof backend>>[] = [];
@@ -58,6 +59,7 @@ it("resolves stable IDs using current public metadata, not private state or a st
   const result = await provider(host).resolve(bot.id);
   expect(result.context).toContain('"name":"Renamed bot"'); expect(result.context).toContain('"role":"Reviewer"');
   expect(result.context).toContain(`bb bots message '${bot.id}' '<message>'`);
+  expect(result.context).toContain(BOT_TASK_GUIDANCE);
   expect(result.context).toContain("does not send a message"); expect(result.context).toContain("not your identity");
   expect(result.context).not.toContain("PRIVATE_"); expect(result.context.length).toBeLessThan(1500);
   await provider(host).search(context("renamed"));
@@ -69,7 +71,17 @@ it("keeps bots without a main referenceable without starting a conversation", as
   const host = await setup(); const bot = await host.create("New bot", []);
   const item = (await provider(host).search(context("New bot")))[0]!;
   expect(item.subtitle).not.toContain("main conversation");
-  const result = await provider(host).resolve(item.id); expect(result.context).toContain("first visible conversation");
+  const result = await provider(host).resolve(item.id); expect(result.context).toContain("first visible standalone conversation");
+  expect(result.context).toContain("No pre-existing standalone bot chat is needed");
+  expect(result.context).toContain("action:'start'");
+  expect(result.context).toContain("action:'add'");
+  expect(result.context).toContain("start:true");
+  expect(result.context).toContain("same-task-ID");
+  expect(result.context).toContain("follow its delegation permission");
+  expect(result.context).toContain(`Use bot ID ${JSON.stringify(bot.id)} for task dispatch`);
+  expect(result.context).not.toContain("open one from the Bots sidebar first");
+  expect(result.context).not.toContain("contact or delegate to this bot");
+  expect(BOT_GUIDANCE).toContain(BOT_TASK_GUIDANCE);
   expect(host.harness.inspection.sdk.callsTo("threads.spawn")).toEqual([]);
   expect(host.harness.inspection.sdk.callsTo("threads.send")).toEqual([]);
 });

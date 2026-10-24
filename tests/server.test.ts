@@ -16,6 +16,14 @@ function legacyRecord() {
 }
 
 describe("private bot identities", () => {
+  it("forwards context reset to BB's native clear operation", async () => {
+    const host = await setup();
+    await expect(host.harness.behavior.callRpc("conversation_clear_context", { threadId: "thread-to-clear" })).resolves.toEqual({ ok: true });
+    expect(host.harness.inspection.sdk.callsTo("threads.clearContext")).toEqual([[{ threadId: "thread-to-clear" }]]);
+    await expect(host.harness.behavior.callRpc("conversation_clear_context", { threadId: "thread-to-clear", extra: true })).rejects.toThrow();
+    expect(host.harness.inspection.sdk.callsTo("threads.clearContext")).toHaveLength(1);
+  });
+
   it.each([
     { type: "existing", hostId: "host-gb300" },
     { type: "new", machineProviderId: "test-machines", inputs: { size: "gpu", options: [true, null, 2] } },
@@ -99,6 +107,37 @@ describe("private bot identities", () => {
     expect(config.instructions).toContain("You are Atlas.");
   });
 
+  it("returns only task-scoped deterministic pre-creation rejection and cancels its start marker", async () => {
+    const host = await setup(); const bot = await host.create();
+    host.harness.inspection.sdk.stub("threads.spawn", async () => {
+      const error = new Error("HTTP 409: This project checkout has no usable git branch.");
+      Object.assign(error, { name: "BbHttpError", status: 409, code: "environment_provider_rejected" });
+      throw error;
+    });
+    await expect(host.harness.behavior.callRpc("conversation_create", {
+      botId: bot.id, taskId: "task-1", request: request(PERSONAL_ID),
+    })).resolves.toEqual({ rejected: {
+      name: "BbHttpError", status: 409, code: "environment_provider_rejected",
+      message: "HTTP 409: This project checkout has no usable git branch.",
+    } });
+    expect(host.bb.storage.database().prepare("SELECT count(*) AS count FROM bot_starts").get()).toEqual({ count: 0 });
+
+    await expect(host.harness.behavior.callRpc("conversation_create", {
+      botId: bot.id, request: request(PERSONAL_ID),
+    })).rejects.toThrow(/HTTP 409/);
+    expect(host.bb.storage.database().prepare("SELECT count(*) AS count FROM bot_starts").get()).toEqual({ count: 1 });
+
+    host.harness.inspection.sdk.stub("threads.spawn", async () => {
+      const error = new Error("HTTP 502: upstream failed");
+      Object.assign(error, { name: "BbHttpError", status: 502, code: "upstream_failure" });
+      throw error;
+    });
+    await expect(host.harness.behavior.callRpc("conversation_create", {
+      botId: bot.id, taskId: "task-2", request: request(PERSONAL_ID),
+    })).rejects.toThrow(/HTTP 502/);
+    expect(host.bb.storage.database().prepare("SELECT count(*) AS count FROM bot_starts").get()).toEqual({ count: 2 });
+  });
+
   it("inherits ownership into children and forks without project-based inference", async () => {
     const host = await setup(); const bot = await host.create();
     const created = await host.harness.behavior.callRpc("conversation_create", { botId: bot.id, request: request(PERSONAL_ID) }) as { threadId: string };
@@ -108,6 +147,34 @@ describe("private bot identities", () => {
     expect(config.instructions).toContain("You are Atlas.");
     const fork = await host.harness.behavior.resolveAgentConfiguration(makePluginAgentConfigurationContext({ thread: { id: "fork", sourceThreadId: child.id }, project: { id: "project" } }));
     expect(fork.instructions).toContain("You are Atlas.");
+  });
+
+  it("enables REA only for Reverse Engineer Pi conversations", async () => {
+    const host = await setup();
+    const resolver = host.harness.inspection.registrations.providerEnvResolvers.get("pi");
+    expect(resolver).toBeDefined();
+    const reverseEngineerId = "bot_f9f72d36da03455d9dce81b5a418f3da";
+    host.seedLegacy({ ...legacyRecord(), id: reverseEngineerId });
+    host.seedLegacy({ ...legacyRecord(), id: "bot_other" });
+    const context = (threadId: string) => ({ threadId, projectId: "project", hostId: "host-project" });
+    const thread = (id: string, links: { parentThreadId?: string; sourceThreadId?: string } = {}) => {
+      const value = makeThreadResponse({ id, projectId: "project", ...links });
+      host.threads.set(id, value);
+      return value;
+    };
+    thread("reverse"); host.store.bind("reverse", reverseEngineerId);
+    thread("other"); host.store.bind("other", "bot_other");
+    thread("child", { parentThreadId: "reverse" });
+    thread("fork-source"); host.store.bind("fork-source", reverseEngineerId);
+    thread("fork", { sourceThreadId: "fork-source" });
+    thread("unassigned");
+
+    const marker = [{ name: "PI_BB_ENABLE_REA", value: "1", reason: "Enable REA for the Reverse Engineer bot" }];
+    await expect(resolver!(context("reverse"))).resolves.toEqual(marker);
+    await expect(resolver!(context("child"))).resolves.toEqual(marker);
+    await expect(resolver!(context("fork"))).resolves.toEqual(marker);
+    await expect(resolver!(context("other"))).resolves.toEqual([]);
+    await expect(resolver!(context("unassigned"))).resolves.toEqual([]);
   });
 
   it("joins explicitly selected work projects but rejects missing projects and stealing conversations", async () => {
@@ -136,6 +203,23 @@ describe("private state data", () => {
     expect(host.harness.inspection.sdk.callsTo("hosts.directory")).toEqual([]);
     const identity = asJSON(await host.harness.behavior.callAgentTool("bot_read_state", { target: "identity" }, ctx));
     expect(identity.state).not.toHaveProperty("homePath"); expect(identity.state).not.toHaveProperty("hostId");
+  });
+
+  it("reads only the requested settings keys, lists the rest, and keeps the full read unchanged", async () => {
+    const host = await setup(); const bot = await host.create();
+    const created = await host.harness.behavior.callRpc("conversation_create", { botId: bot.id, request: request() }) as { threadId: string };
+    const ctx = { threadId: created.threadId, projectId: "project" };
+    await host.harness.behavior.callAgentTool("bot_update_state", { target: "settings", action: "set", values: { alpha: "a".repeat(500), beta: { nested: true }, gamma: 3 } }, ctx);
+    const full = asJSON(await host.harness.behavior.callAgentTool("bot_read_state", { target: "settings" }, ctx));
+    expect(Object.keys(full.state.values)).toEqual(["alpha", "beta", "gamma"]);
+    expect(full.state).not.toHaveProperty("availableKeys");
+    const some = asJSON(await host.harness.behavior.callAgentTool("bot_read_state", { target: "settings", keys: ["beta", "missing", "gamma"] }, ctx));
+    expect(some.state).toEqual({ sha256: full.state.sha256, values: { beta: { nested: true }, gamma: 3 }, availableKeys: ["alpha", "beta", "gamma"] });
+    expect(some.revision).toBe(full.revision);
+    await expect(host.harness.behavior.callAgentTool("bot_read_state", { target: "memory", keys: ["x"] }, ctx)).rejects.toThrow(/keys is only supported/);
+    await expect(host.harness.behavior.callAgentTool("bot_read_state", { target: "settings", keys: [] }, ctx)).rejects.toThrow();
+    const proto = asJSON(await host.harness.behavior.callAgentTool("bot_read_state", { target: "settings", keys: ["__proto__", "toString"] }, ctx));
+    expect(proto.state.values).toEqual({});
   });
 
   it("rejects stale expected hashes without changing canonical state", async () => {

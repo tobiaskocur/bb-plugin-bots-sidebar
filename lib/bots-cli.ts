@@ -3,11 +3,13 @@ import type { BotMetadata } from "../contract";
 import type { BotStore } from "./bot-store";
 import { listBotConversations } from "./bot-conversations";
 import { conversationRoots, orderConversations } from "./conversation-order";
+import { standaloneConversations } from "./conversations";
 
 const USAGE = `bb bots list [--json] [--limit 1-100] [--offset N]
 bb bots message <bot-id-or-exact-name> <message> [--thread <conversation-id>] [--json]
 
-Messages go to the bot's first conversation by default and queue while it is busy.
+Messages go to the bot's first standalone conversation by default and queue while it is busy.
+For specialist work, use bb_tasks add/start with bot (not this messaging command); no prior bot chat is required.
 --thread targets a conversation belonging to that bot (for replies).
 Sender identity comes from the invoking BB thread; there is no --from override.
 Quote names/messages containing spaces. Use -- before positional values beginning with --.
@@ -119,8 +121,8 @@ export function registerBotsCli(bb: BbPluginApi, store: BotStore, resolveOwner: 
         const message = raw.trim();
         if (!message || message.length > MESSAGE_MAX_CHARS) throw new Error(`Message must contain 1-${MESSAGE_MAX_CHARS} characters`);
         const bot = recipient(store.list(), selector);
-        const threadId = options.threadId ?? (await listBotConversations(bb, bot, resolveOwner)).roots[0]?.id;
-        if (!threadId) throw new Error("This bot has no visible conversation. Open one in the sidebar first, or choose a bound conversation with --thread.");
+        const threadId = options.threadId ?? (await listBotConversations(bb, bot, resolveOwner, store.taskThreadIds())).roots[0]?.id;
+        if (!threadId) throw new Error("This bot has no visible conversation for standalone messaging. For task work, use bb_tasks add/start with this bot; no prior Bots chat is required. For a standalone message, explicitly open a chat in Bots or target a bound conversation with --thread.");
         if (ctx.threadId === threadId) throw new Error("Cannot message the current conversation. Choose another bot or conversation.");
         ctx.signal?.throwIfAborted();
         const thread = await bb.sdk.threads.get({ threadId });
@@ -152,7 +154,7 @@ export function registerBotsCli(bb: BbPluginApi, store: BotStore, resolveOwner: 
     const byId = new Map(threads.map(thread => [thread.id, thread]));
     const direct = new Map(store.bindings().map(binding => [binding.threadId, binding.botId]));
     const botRows = new Map<string, typeof threads>();
-    for (const thread of threads) {
+    for (const thread of standaloneConversations(threads, store.taskThreadIds())) {
       if (thread.archivedAt || thread.deletedAt) continue;
       let id: string | null = thread.id;
       let owner: string | undefined;

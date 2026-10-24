@@ -52,6 +52,7 @@ export async function backend(initialProjects: Project[] = [project()]) {
     threads: {
       list: async ({ projectId, parentThreadId, archived = false, offset = 0, limit = 100 } = {}) => [...threads.values()].filter((t) => (!projectId || t.projectId === projectId) && (!parentThreadId || t.parentThreadId === parentThreadId) && Boolean(t.archivedAt) === archived).slice(offset, offset + limit),
       get: async ({ threadId }) => { const found = threads.get(threadId); if (!found) throw new Error("Thread missing"); return found; },
+      clearContext: async () => ({ ok: true }),
       spawn: async (args) => {
         if (failSpawn) throw new Error("Spawn failed");
         const value = makeThreadResponse({ id: `thread-${++sequence}`, projectId: args.projectId, originPluginId: host.bb.pluginId, parentThreadId: args.parentThreadId ?? null, createdAt: Date.now() });

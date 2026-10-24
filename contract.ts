@@ -53,7 +53,7 @@ export const stateUpdateSchema = z.object({ file: stateFileSchema, content: z.st
   if (value.content.length > limit) ctx.addIssue({ code: "custom", path: ["content"], message: value.file === "MEMORY.md" ? MEMORY_LIMIT_ERROR : `${value.file} is too large` });
 });
 export const stateTargetSchema = z.enum(["identity", "memory", "settings", "project"]);
-export const stateReadSchema = z.object({ target: stateTargetSchema }).strict();
+export const stateReadSchema = z.object({ target: stateTargetSchema, keys: z.array(z.string().min(1).max(120)).min(1).max(50).optional() }).strict().refine((value) => value.keys === undefined || value.target === "settings", "keys is only supported for target settings");
 const settingKey = z.string().min(1).max(120).refine((key) => !["__proto__", "prototype", "constructor"].includes(key), "Reserved setting key");
 export const stateMutationSchema = z.union([
   z.object({ target: z.literal("identity"), action: z.literal("set"), expectedRevision: z.number().int().nonnegative(), name: z.string().trim().min(1).max(120).optional(), role: z.string().trim().max(80).optional(), soul: z.string().max(4096).optional() }).strict().refine((value) => [value.name, value.role, value.soul].some((field) => field !== undefined), "Provide at least one identity field"),
@@ -84,8 +84,21 @@ export const stateMutationToolSchema = z.object({
 });
 export const stateMutationResultSchema = z.object({ botId: id, target: stateTargetSchema, changed: z.boolean(), revision: z.number(), state: z.json() }).strict();
 
+export const deterministicSpawnRejectionSchema = z.object({
+  name: z.literal("BbHttpError"),
+  status: z.literal(409),
+  code: z.literal("environment_provider_rejected"),
+  message: z.string(),
+}).strict();
+const conversationCreateResultSchema = z.union([
+  z.object({ threadId: id }).strict(),
+  z.object({ rejected: deterministicSpawnRejectionSchema }).strict(),
+]);
+
 export const rpcContract = defineRpcContract({
-  bots_list: { input: z.null(), output: z.object({ bots: z.array(metadataSchema), hosts: z.array(hostSchema), sections: z.array(sectionSchema), projects: z.array(projectSchema), threadBindings: z.array(z.object({ threadId: id, botId: id }).strict()), warnings: z.array(z.string()), personalProjectId: id, projectOwners: z.array(projectOwnerSchema).optional() }).strict() },
+  bots_list: { input: z.null(), output: z.object({ bots: z.array(metadataSchema), hosts: z.array(hostSchema), sections: z.array(sectionSchema), projects: z.array(projectSchema), threadBindings: z.array(z.object({ threadId: id, botId: id }).strict()), taskThreadIds: z.array(id).optional().describe("Tasks-managed threads (task or Quick), excluded from standalone Bots/Chats"), warnings: z.array(z.string()), personalProjectId: id, projectOwners: z.array(projectOwnerSchema).optional() }).strict() },
+  conversation_identities: { input: z.object({ threadIds: z.array(id).max(100) }).strict(), output: z.array(z.object({ threadId: id, bot: z.object({ id, name: z.string(), role: z.string(), avatar: avatarSchema }).strict().nullable() }).strict()) },
+  capture_send: { input: z.object({ botId: id, text: z.string().trim().min(1).max(5000) }).strict(), output: z.object({ threadId: id.nullable(), delivery: z.enum(["sent", "queued"]).nullable() }).strict() },
   project_browse: { input: projectBrowseInputSchema, output: projectBrowseOutputSchema },
   project_create: { input: projectCreateInputSchema, output: projectSchema },
   bot_create: { input: z.object({ ...editFields, hostId: id }).strict(), output: metadataSchema },
@@ -97,7 +110,9 @@ export const rpcContract = defineRpcContract({
   section_delete: { input: z.object({ sectionId: id }).strict(), output: z.object({ ok: z.literal(true) }).strict() },
   visibility_set: { input: z.object({ botId: id, hiddenUntilActivity: z.boolean() }).strict(), output: metadataSchema },
   main_set: { input: z.object({ botId: id, threadId: id }).strict(), output: metadataSchema },
-  conversation_create: { input: z.object({ botId: id, request: newThreadRequestSchema, makeMain: z.boolean().optional() }).strict(), output: z.object({ threadId: id }).strict() },
+  conversation_create: { input: z.object({ botId: id, request: newThreadRequestSchema, makeMain: z.boolean().optional(), taskId: id.optional(), quick: z.boolean().optional(), parentThreadId: id.optional() }).strict(), output: conversationCreateResultSchema },
+  conversation_link_task: { input: z.object({ threadId: id, taskId: id }).strict(), output: z.object({ ok: z.literal(true) }).strict() },
+  conversation_clear_context: { input: z.object({ threadId: id }).strict(), output: z.object({ ok: z.literal(true) }).strict() },
   conversation_fork: { input: z.object({ botId: id, sourceThreadId: id, request: newThreadRequestSchema }).strict(), output: z.object({ threadId: id }).strict() },
   conversation_nest: { input: z.object({ threadId: id, parentThreadId: id }).strict(), output: z.object({ ok: z.literal(true) }).strict() },
   conversation_reorder: { input: z.object({ botId: id, threadId: id, targetThreadId: id, position: z.enum(["before", "after"]) }).strict(), output: z.object({ ok: z.literal(true) }).strict() },

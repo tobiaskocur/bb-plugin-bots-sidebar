@@ -10,6 +10,20 @@ when it owns none. Explicit project/worktree starts can choose any available wor
 project and join the selected bot to it. Creating a bot never creates a
 backing BB project or writes `SOUL.md` into a repository.
 
+## Tasks / Quick conversations
+
+`conversation_create {quick:true}` creates a bot-bound **Quick Chat owned by Tasks**, never a standalone bot chat or a new main. Quick scope is persisted alongside the binding before first dispatch, separately from `taskId`. The historical `bots_list.taskThreadIds` field excludes all Tasks-managed conversations (task and Quick) from standalone UI/default routing/activity. Normal conversation starts remain unchanged. `conversation_link_task` converts Quick scope to the real task ID without changing the thread/history/bot; Tasks owns Quick registration, conversion and sweep.
+
+Task-linked specialist chats remain bound to the bot for identity/state, but appear **only under Tasks**, never as standalone Bots/Chats entries. `conversation_create` accepts `taskId`; that scope is persisted before first dispatch and excluded from sidebar counts, activity, click/default-message destinations and conversation ordering. If BB rejects that task-scoped spawn with the exact structured `409 environment_provider_rejected` pre-creation error, the RPC cancels its start marker and returns the same typed rejection so Tasks can safely release its own reservation; all other failures stay ambiguous and throw. Invited task chats do not replace a standalone main. Native task threads and task descendants/forks are excluded too. Explicit `bb bots message --thread` replies still work for a bound task chat.
+
+`conversation_link_task {threadId,taskId}` marks an existing bound conversation without changing its identity, legacy main pointer or history; never use it to reassign a chat to another task.
+
+## Conversation identity
+
+The supported thread-header slot shows Tobias (`T`) beside the bound bot's static avatar/name, or a neutral Agent for an unbound conversation. Click for participant details; Escape restores trigger focus. Compact layouts retain the avatars with a 44px touch target. Lookup failures show an unavailable identity instead of claiming the conversation is generic. This does not modify per-message rendering or BB core.
+
+`conversation_identities {threadIds}` is a read-only, bounded (100 IDs) public identity lookup. Explicit bindings win; inherited parent/source bindings follow the same owner resolution as agent configuration, without persisting new bindings. Only ID, name, role and avatar are returned—never private bot state. Tasks uses this endpoint rather than inferring a conversation's identity from task selection or historical participants.
+
 ## Preview
 
 [Open the screenshot gallery](docs/screenshots/index.html). All illustrations use
@@ -130,6 +144,8 @@ channels, and scheduled skills are deliberately out of scope. Never store secret
 in bot state.
 
 ## Sidebar interactions
+
+Chief, Sokrates, and Tutor are pinned above a collapsed-by-default **Ďalší boti** group. Their stable IDs and the disclosure preference persist per client; renaming does not unpin or change identity. Other bots retain sections, conversations, menus and unread/status behavior. Active chats do not force the group open. With neither pinned identity available, the normal full list remains visible.
 
 - Click a bot to open the **first conversation in its list**, without expanding
   or collapsing it. The end chevron independently toggles the full list and
@@ -257,31 +273,32 @@ Dependencies are installed independently; no other BB plugin is required.
 
 ### Bot coordination
 
+Tasks capture reuses this public mention provider for `@bot` selection, but sends to Chief via `tasks_capture`. Chief chooses a Tasks Quick Chat or a task from context and preserves the selected bot. It does not use `capture_send` or create a standalone Bots chat. The separate `capture_send` endpoint retains its existing explicit-recipient contract: validate current identity/binding and queue raw user text to the first visible standalone root, or return null without side effects. Task/Quick-scoped, archived, deleted and hidden conversations are not implicit destinations. Normal composer mentions and attributed agent-to-agent CLI messaging stay unchanged.
+
 Type **@** followed by a bot name, role, or ID in a composer. Results appear under
 **Bots**; **@bots** lists the available bots, including ones hidden from the sidebar.
 Mentions use stable bot IDs, so duplicate names and later renames do not redirect
 an existing reference. Selecting a bot inserts a mention—not a message or an
-assignment. At send time it supplies only public name/role/ID and messaging guidance,
-never that bot's private SOUL, memory, or settings.
+assignment. At send time it supplies public name/role/ID plus separate task-dispatch and existing-chat messaging guidance, never that bot's private SOUL, memory, or settings. An explicit request such as **“review this PR @Reviewer”** is specialist task work: the receiving agent should use `bb_tasks` add/start (same task and its saved permission when already inside a task), not `bb bots message`. No prior standalone Bots chat is required. A bare mention still never executes anything.
 
 Bot context states the current project relationship: owner, joined member (with the owner's name and ID), or not joined. Personal chats have no work-project role. `bot_read_state({"target":"project"})` refreshes this relationship alongside linked and available projects. Ownership routes new project conversations; it does not grant authority over other agents or the user.
 
 ```sh
 bb bots list
 bb bots list --json --limit 50 --offset 0
-bb bots message <bot-id-or-exact-name> "Please review the changes"
+bb bots message <bot-id-or-exact-name> "Follow-up in our existing conversation"
 bb bots message <bot-id> "My reply" --thread <sender-conversation-id>
 ```
 
-Messages use BB's native queue: idle conversations start a turn, busy conversations receive the message later. The default destination is the recipient's first visible ordered conversation; `--thread` must belong to that bot. Messages identify the invoking conversation and its bound bot, clearly distinguish agent coordination from user instructions, and include an asynchronous reply command. FYI messages need no acknowledgement. Unbound conversations and external CLI callers are labeled accurately. The CLI does not create conversations or change membership, bindings, permissions, or private state.
+Messages use BB's native queue: idle conversations start a turn, busy conversations receive the message later. The default destination is the recipient's first visible ordered standalone conversation; `--thread` must belong to that bot. Messages identify the invoking conversation and its bound bot, clearly distinguish agent coordination from user instructions, and include an asynchronous reply command. FYI messages need no acknowledgement. Unbound conversations and external CLI callers are labeled accurately. The CLI does not create conversations or change membership, bindings, permissions, or private state.
 
 Listing exposes public bot metadata only and paginates at 100 bots maximum. Names must match exactly; use IDs for duplicate names. Quote messages (maximum 12,000 characters). Delivery receipts confirm acceptance, not task completion or a reply.
 
 `bb bots list` also shows **STATUS**, **VISIBILITY**, **OWNED PROJECTS**, and
 **JOINED PROJECTS** by name. Joined projects are memberships without ownership;
 JSON includes both project IDs and names. The first column is the stable bot ID
-accepted by `bb bots message`. Activity aggregates all non-archived bot conversations,
-including inherited children and hidden conversations: waiting takes precedence over
+accepted by `bb bots message`. Activity aggregates non-archived standalone bot conversations,
+including their inherited children and hidden conversations (not task-linked work): waiting takes precedence over
 working, then error, then idle. Visibility separately reflects the bot's hidden setting.
 
 Incoming bot messages use BB's native attributed, expandable agent-message row

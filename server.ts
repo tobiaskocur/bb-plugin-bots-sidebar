@@ -18,7 +18,15 @@ export type { BotAvatar, BotMetadata, BotSection, ProjectCreateInput } from "./c
 
 const CHANGED = "project-bots-changed";
 const START_MARKER = /^\[bb-bot-start:([a-f0-9-]{36})\]/;
+const REVERSE_ENGINEER_BOT_ID = "bot_f9f72d36da03455d9dce81b5a418f3da";
 const sha256 = (content: string) => createHash("sha256").update(content).digest("hex");
+const deterministicSpawnRejection = (error: unknown) => {
+  if (!error || typeof error !== "object") return null;
+  const { name, status, code, message } = error as { name?: unknown; status?: unknown; code?: unknown; message?: unknown };
+  return name === "BbHttpError" && status === 409 && code === "environment_provider_rejected" && typeof message === "string"
+    ? { name, status, code, message } as const
+    : null;
+};
 
 export default async function plugin(bb: BbPluginApi) {
   bb.settings.define({
@@ -144,7 +152,8 @@ export default async function plugin(bb: BbPluginApi) {
       if (adopted.changed) publish();
       return adopted.botId;
     }
-    if (thread.originPluginId === bb.pluginId || (!atCreation && thread.status !== "pending")) return null;
+    // Generic task workers are not ordinary project chats: no implicit specialist assignment.
+    if (thread.originPluginId === bb.pluginId || thread.originPluginId === "task-threads" || (!atCreation && thread.status !== "pending")) return null;
     const assigned = store.bindProjectDefault(thread.id, thread.projectId, thread.createdAt);
     if (assigned) publish();
     return assigned;
@@ -152,6 +161,7 @@ export default async function plugin(bb: BbPluginApi) {
 
   type StateResult = z.infer<typeof stateMutationResultSchema>;
   type StateView = Omit<StateResult, "changed">;
+  type StateJson = z.infer<typeof stateMutationResultSchema>["state"];
   function identityView(bot: BotMetadata): StateView {
     return { botId: bot.id, target: "identity", revision: bot.updatedAt, state: { name: bot.name, role: bot.role, soul: bot.soul } };
   }
@@ -171,7 +181,10 @@ export default async function plugin(bb: BbPluginApi) {
       if (input.target === "project") return projectView(store.require(botId), currentProjectId);
       const bot = await state.prepare(botId);
       if (input.target === "identity") return identityView(bot);
-      return documentView(bot, input.target, await state.read(bot, input.target === "memory" ? "MEMORY.md" : "settings.json"));
+      const document = await state.read(bot, input.target === "memory" ? "MEMORY.md" : "settings.json");
+      if (input.keys === undefined || input.target !== "settings") return documentView(bot, input.target, document);
+      const values: Record<string, StateJson> = JSON.parse(document.content);
+      return { botId: bot.id, target: "settings", revision: bot.updatedAt, state: { sha256: document.sha256, values: Object.fromEntries(input.keys.filter((key) => Object.hasOwn(values, key)).map((key): [string, StateJson] => [key, values[key]!])), availableKeys: Object.keys(values) } } satisfies StateView;
     });
   }
   async function applyBotState(botId: string, change: BotStateMutation): Promise<StateResult> {
@@ -216,13 +229,19 @@ export default async function plugin(bb: BbPluginApi) {
     });
   }
   const contextOwner = (ctx: PluginAgentConfigurationContext) => owner(ctx.thread);
+  bb.providers.experimental_contributeEnv("pi", async ({ threadId }) => {
+    const thread = await bb.sdk.threads.get({ threadId });
+    return owner(thread) === REVERSE_ENGINEER_BOT_ID
+      ? [{ name: "PI_BB_ENABLE_REA", value: "1", reason: "Enable REA for the Reverse Engineer bot" }]
+      : [];
+  });
   bb.agents.configure((ctx) => {
     const botId = contextOwner(ctx);
     const bot = botId ? store.get(botId) : null;
     return bot ? { tools: ["bot_read_state", "bot_update_state"], skills: [], instructions: botInstructions(bot, botProjectContext(bot, ctx.project, store)) } : { tools: [], skills: [] };
   });
   bb.agents.registerTool({
-    name: "bot_read_state", description: "Read this bot's embedded identity and revision, memory facts, settings, or linked/available projects. Supply only target: identity, memory, settings, or project. State is managed privately by BB and is independent of the current machine or working directory.",
+    name: "bot_read_state", description: "Read this bot's embedded identity and revision, memory facts, settings, or linked/available projects. Supply target: identity, memory, settings, or project; for settings you may add keys (array of names) to read only those values (the result lists availableKeys) instead of the full settings document. State is managed privately by BB and is independent of the current machine or working directory.",
     instructions: BOT_GUIDANCE,
     parameters: stateReadSchema,
     execute: async (input, ctx) => {
@@ -260,6 +279,20 @@ export default async function plugin(bb: BbPluginApi) {
   registerBotMentions(bb, store);
 
   bb.rpc.register(rpcContract, {
+    conversation_identities: async ({ threadIds }) => Promise.all([...new Set(threadIds)].map(async (threadId) => {
+      const botId = await resolveOwner(threadId, false);
+      const bot = botId ? store.require(botId) : null;
+      return { threadId, bot: bot ? { id: bot.id, name: bot.name, role: bot.role, avatar: bot.avatar } : null };
+    })),
+    capture_send: async ({ botId, text }) => {
+      const bot = store.require(botId);
+      const threadId = (await listBotConversations(bb, bot, resolveOwner, store.taskThreadIds())).roots[0]?.id;
+      if (!threadId) return { threadId: null, delivery: null };
+      const thread = await bb.sdk.threads.get({ threadId });
+      if (thread.archivedAt || thread.deletedAt || await resolveOwner(threadId, false) !== botId) throw new Error("Konverzácia bota sa zmenila. Skús odoslať znova.");
+      const result = await bb.sdk.threads.send({ threadId, mode: "queue-if-active", input: [{ type: "text", text, mentions: [] }] });
+      return { threadId, delivery: result.delivery };
+    },
     project_browse: ({ hostId, path }) => browseProjectDirectory(bb, { hostId, path }),
     project_create: (input) => serial("project-create", () => serial(`project-create:${input.requestId}`, () => createWorkProject(bb, store, input))),
     bots_list: async () => {
@@ -271,7 +304,7 @@ export default async function plugin(bb: BbPluginApi) {
       personalId = personal.id;
       const bots = store.list();
       const legacyHomes = new Set(bots.map((bot) => bot.legacyHomeProjectId));
-      return { bots, projectOwners: store.projectOwners().map(({ projectId, botId }) => ({ projectId, botId })), warnings: [...warnings, ...state.warnings()], personalProjectId: personalId, threadBindings: store.bindings(), sections: store.sections(), hosts: hosts.map((host) => ({ id: host.id, name: host.name, connected: host.status === "connected" })), projects: projects.filter((project) => project.kind === "standard" && !legacyHomes.has(project.id)).map((project) => ({ id: project.id, name: project.name })) };
+      return { bots, projectOwners: store.projectOwners().map(({ projectId, botId }) => ({ projectId, botId })), warnings: [...warnings, ...state.warnings()], personalProjectId: personalId, threadBindings: store.bindings(), taskThreadIds: store.taskThreadIds(), sections: store.sections(), hosts: hosts.map((host) => ({ id: host.id, name: host.name, connected: host.status === "connected" })), projects: projects.filter((project) => project.kind === "standard" && !legacyHomes.has(project.id)).map((project) => ({ id: project.id, name: project.name })) };
     },
     bot_create: ({ name, role, hostId, avatar, sectionId, linkedProjectIds, ownedProjectIds, soul, memory, settings }) => serial("registry", async () => {
       await importLegacy(); await validateLinks(linkedProjectIds); if (ownedProjectIds) await validateLinks(ownedProjectIds); validateSection(sectionId);
@@ -312,15 +345,31 @@ export default async function plugin(bb: BbPluginApi) {
       const latest = store.require(botId);
       const next = store.save({ ...latest, mainThreadId: threadId, updatedAt: nextTimestamp(latest.updatedAt) }); publish(); return next;
     }),
-    conversation_create: async ({ botId, request, makeMain }) => {
+    conversation_link_task: async ({ threadId, taskId }) => {
+      await bb.sdk.threads.get({ threadId });
+      store.bindTask(threadId, taskId); publish(); return { ok: true } as const;
+    },
+    conversation_clear_context: ({ threadId }) => bb.sdk.threads.clearContext({ threadId }),
+    conversation_create: async ({ botId, request, makeMain, taskId, quick, parentThreadId }) => {
+      if ((taskId || quick) && makeMain) throw new Error("Task/Quick conversations cannot become a standalone bot main");
+      if (quick && (taskId || parentThreadId)) throw new Error("Quick conversations cannot start inside a task");
+      if (quick && store.require(botId).hiddenUntilActivity) throw new Error("Selected bot is hidden; Quick chat was not started");
       if (request.projectId !== await personalProjectId()) await updateProjectRole(botId, "join", request.projectId);
       return serial(botId, async () => {
         const bot = await state.prepare(botId);
         await validateConversationProject(bot, request.projectId);
-        const token = randomUUID(); store.stageStart(token, botId, request.projectId);
-        const thread = await bb.sdk.threads.spawn({ ...request, input: [...request.input, { type: "text", text: `[bb-bot-start:${token}]\nThis conversation belongs to bot ${bot.name}. Its identity and memory are embedded and managed by bot_read_state / bot_update_state, not files in the working directory.`, mentions: [], visibility: "agent-only" }] });
-        store.bind(thread.id, botId); store.cancelStart(token);
-        if (makeMain || !store.require(botId).mainThreadId) { const latest = store.require(botId); store.save({ ...latest, mainThreadId: thread.id, updatedAt: nextTimestamp(latest.updatedAt) }); }
+        const token = randomUUID(); store.stageStart(token, botId, request.projectId, taskId, quick);
+        let thread: { id: string };
+        try {
+          thread = await bb.sdk.threads.spawn({ ...request, ...(parentThreadId ? { parentThreadId } : {}), input: [...request.input, { type: "text", text: `[bb-bot-start:${token}]\nThis conversation belongs to bot ${bot.name}. Its identity and memory are embedded and managed by bot_read_state / bot_update_state, not files in the working directory.`, mentions: [], visibility: "agent-only" }] });
+        } catch (error) {
+          const rejected = taskId ? deterministicSpawnRejection(error) : null;
+          if (!rejected) throw error;
+          store.cancelStart(token);
+          return { rejected };
+        }
+        store.bind(thread.id, botId); if (taskId) store.bindTask(thread.id, taskId); if (quick) store.bindQuick(thread.id); store.cancelStart(token);
+        if (!taskId && !quick && (makeMain || !store.require(botId).mainThreadId)) { const latest = store.require(botId); store.save({ ...latest, mainThreadId: thread.id, updatedAt: nextTimestamp(latest.updatedAt) }); }
         publish(); return { threadId: thread.id };
       });
     },
@@ -338,7 +387,7 @@ export default async function plugin(bb: BbPluginApi) {
       return { threadId: thread.id };
     }),
     conversation_reorder: ({ botId, threadId, targetThreadId, position }) => serial(botId, async () => {
-      const { rows } = await listBotConversations(bb, store.require(botId), resolveOwner);
+      const { rows } = await listBotConversations(bb, store.require(botId), resolveOwner, store.taskThreadIds());
       const source = rows.find(row => row.id === threadId);
       const target = rows.find(row => row.id === targetThreadId);
       if (!source || !target) throw new Error("Both conversations must be visible and belong to this bot. Refresh and try again.");
@@ -382,7 +431,7 @@ export default async function plugin(bb: BbPluginApi) {
       // must win without leaving an unwanted membership behind.
       // Explicit false is an outside drop at the end; omitted preserves dialog ordering.
       const appendAfter = placeFirst === false
-        ? (await listBotConversations(bb, store.require(botId), resolveOwner)).rows.map(row => row.id) : undefined;
+        ? (await listBotConversations(bb, store.require(botId), resolveOwner, store.taskThreadIds())).rows.map(row => row.id) : undefined;
       const assigned = store.adoptInherited(threadId, botId, needsLink ? thread.projectId : null, placeFirst, appendAfter);
       if (assigned.botId !== botId) throw new Error("Conversation already belongs to another bot");
       if (assigned.joined) await state.mirror(store.require(botId));

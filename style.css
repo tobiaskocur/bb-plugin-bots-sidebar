@@ -1,8 +1,45 @@
 .bots-sidebar {
   background: transparent;
 }
+.bot-thread-identity { display: inline-flex; align-items: center; gap: 7px; height: 28px; max-width: 160px; padding: 0 5px; border-radius: 7px; color: var(--muted-foreground); }
+.bot-thread-identity:hover, .bot-thread-identity[data-state="open"] { background: var(--state-hover); color: var(--foreground); }
+.bot-thread-identity:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.bot-thread-pair { display: flex; align-items: center; flex-shrink: 0; }
+.bot-user-avatar { display: grid; place-items: center; flex: 0 0 24px; width: 24px; height: 24px; border-radius: 50%; background: var(--state-active); color: var(--foreground); font-size: 11px; font-weight: 500; }
+.bot-thread-avatar { display: grid; place-items: center; width: 24px; height: 24px; flex: 0 0 24px; color: var(--muted-foreground); }
+.bot-thread-pair .bot-thread-avatar { margin-left: -5px; border-radius: 50%; background: var(--background); }
+.bot-thread-avatar .bot-avatar { animation: none; }
+.bot-thread-avatar .bot-eyes { animation: none !important; }
+.bot-thread-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 500; }
+.bot-thread-status { display: grid; place-items: center; flex-shrink: 0; }
+.bot-identity-popover { z-index: 50; width: 240px; max-width: calc(100vw - 16px); padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--popover); color: var(--popover-foreground); box-shadow: 0 8px 28px color-mix(in srgb, var(--foreground) 12%, transparent); }
+.bot-identity-person { display: flex; align-items: center; gap: 10px; }
+.bot-identity-person + .bot-identity-person { margin-top: 14px; }
+.bot-identity-person > div { min-width: 0; }
+.bot-identity-person strong { display: block; font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+.bot-identity-person small { display: block; font-size: 11px; color: var(--muted-foreground); overflow-wrap: anywhere; }
+@media (max-width: 767px), (pointer: coarse) {
+  .bot-thread-identity { height: 44px; min-width: 44px; gap: 4px; padding: 0 4px; }
+  .bot-identity-person strong { font-size: 15px; }
+  .bot-identity-person small { font-size: 12px; }
+}
 .project-group + .project-group { margin-top: 0.05rem; }
-.project-row { min-height: 2.65rem; }
+.bots-sidebar { padding-inline: 8px; }
+.bots-section-header { min-height: 34px; padding-bottom: 0; }
+.bots-heading { font-size: 12px; line-height: 18px; font-weight: 600; }
+.bots-others-toggle { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 32px; margin: 3px 0; padding: 5px 7px; border-radius: 7px; color: var(--muted-foreground); font-size: 12px; text-align: left; }
+.bots-others-toggle:hover { background: var(--state-hover); color: var(--foreground); }
+.bots-others-toggle:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.bots-others-toggle > span:last-child { margin-left: auto; font-size: 11px; }
+@media (max-width: 767px), (pointer: coarse) { .bots-others-toggle { min-height: 44px; font-size: 13px; } }
+.bots-section-header > button { width: 28px; height: 28px; }
+.project-row { min-height: 48px; }
+.project-row .bot-name { font-size: 13px; line-height: 19px; }
+.project-row .bot-subtitle { font-size: 11px; line-height: 17px; }
+.project-row .bot-icon-shell { width: 28px; height: 28px; }
+.project-row .bot-icon-shell > svg { width: 28px; height: 28px; }
+.project-row > .bot-new-conversation { width: 28px; height: 28px; }
+.bots-sidebar button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .project-row[aria-current="page"] {
   background: var(--state-active);
 }
@@ -83,7 +120,8 @@
 }
 .tiny-icon { width: 0.8rem; height: 0.8rem; max-width: 0.8rem; max-height: 0.8rem; }
 .project-row[draggable="true"] { user-select: none; }
-.project-row[draggable="true"]:hover { outline: 1px solid color-mix(in srgb, var(--border) 45%, transparent); }
+.project-row[draggable="true"]:hover { background: var(--state-hover); }
+.project-row[draggable="true"][aria-current="page"]:hover { background: var(--state-active); }
 .bot-context-menu { animation: bot-menu-in 90ms ease-out; }
 .bot-menu-item[data-highlighted]:not([data-disabled]),
 .bot-menu-item:focus-visible:not([data-disabled]) {
@@ -185,8 +223,23 @@
   opacity: 1;
   pointer-events: auto;
 }
-@media (hover: none), (pointer: coarse) {
+@media (max-width: 767px), (hover: none), (pointer: coarse) {
   .conversation-archive, .bot-new-conversation { opacity: 1; pointer-events: auto; }
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .bots-section-header { min-height: 48px; }
+  .bots-heading { font-size: 14px; }
+  .bots-section-header > button, .project-row > .bot-new-conversation, .conversation-archive { min-width: 44px; min-height: 44px; }
+  .project-row { min-height: 60px; }
+  .project-row > button:first-child { min-height: 52px; }
+  .project-row .bot-name { font-size: 15px; line-height: 21px; }
+  .project-row .bot-subtitle { font-size: 12px; line-height: 18px; }
+  .project-row .bot-icon-shell, .project-row .bot-icon-shell > svg { width: 32px; height: 32px; }
+  .bots-sidebar .conversation-disclosure { min-width: 44px; min-height: 44px; }
+  .bots-sidebar .conversation-disclosure span { font-size: 12px; }
+  .bots-sidebar .thread-row, .bots-sidebar .recent-row { min-height: 44px; font-size: 14px; }
+  .bots-sidebar .thread-row > a, .bots-sidebar .recent-row > a { min-height: 44px; }
+  .bot-menu-item { min-height: 44px; font-size: 14px; }
 }
 .thread-row[aria-current="page"],
 .recent-row[aria-current="page"] {
@@ -199,7 +252,8 @@
 }
 .conversation-disclosure {
   display: flex;
-  height: 1.4rem;
+  min-width: 28px;
+  min-height: 28px;
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;

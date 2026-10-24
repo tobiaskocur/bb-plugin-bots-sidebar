@@ -24,6 +24,7 @@ async function mount(fail = false, afterAssignment?: () => Promise<void>) {
   const bindings = [{ threadId: "main-a", botId: "atlas" }, { threadId: "main-b", botId: "nova" }, { threadId: "assigned-child", botId: "atlas" }];
   const onNavigate = vi.fn();
   const slot = renderSlot(app.threadLists[0]!, { activeThreadId: "main-a", activeProjectId: "project", isCompactViewport: false, onNavigate, searchQuery: "", Original: () => null }, {
+    settings: { showChats: true },
     sidebarThreads: { projects: [{ id: "project", name: "Work project", isPersonal: false }], threads: rows },
     rpc: {
       bots_list: async () => {

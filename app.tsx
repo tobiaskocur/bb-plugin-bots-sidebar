@@ -22,7 +22,7 @@ import type {
   PluginThreadListProps,
 } from "@get-bb/plugin-sdk/app";
 import type { BotAvatar, BotMetadata, BotSection, ProjectOwner, rpcContract } from "./contract";
-import { orderedBotConversationTree, conversationOwners, conversationTree } from "./lib/conversations";
+import { orderedBotConversationTree, conversationOwners, conversationTree, standaloneConversations } from "./lib/conversations";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -55,6 +55,8 @@ import { randomAvatar } from "./lib/appearance";
 import { AvatarAppearance } from "./components/avatar-appearance";
 import { BotIcon } from "./components/bot-icon";
 import { SidebarBotIcon } from "./components/sidebar-bot-icon";
+import { ThreadIdentity } from "./components/thread-identity";
+import { ResetConversationContextDialog, ThreadContextReset } from "./components/conversation-context-reset";
 import { MEMORY_MAX_CHARS } from "./lib/memory-limit";
 import "./style.css";
 
@@ -112,6 +114,7 @@ function useBotData() {
   const [sections, setSections] = useState<BotSection[]>([]);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [threadBindings, setThreadBindings] = useState<Array<{ threadId: string; botId: string }>>([]);
+  const [taskThreadIds, setTaskThreadIds] = useState<string[]>([]);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [personalProjectId, setPersonalProjectId] = useState<string | null>(null);
   const [projectOwners, setProjectOwners] = useState<ProjectOwner[]>([]);
@@ -130,6 +133,7 @@ function useBotData() {
         setSections(result.sections);
         setProjects(result.projects);
         setThreadBindings(result.threadBindings);
+        setTaskThreadIds(result.taskThreadIds ?? []);
         setWarnings(result.warnings);
         setPersonalProjectId(result.personalProjectId);
         setProjectOwners(result.projectOwners ?? []);
@@ -150,7 +154,7 @@ function useBotData() {
     previousConnection.current = connectionState;
   }, [connectionState, refresh]);
   useRealtime("project-bots-changed", refresh);
-  return { rpc, bots, hosts, sections, projects, threadBindings, warnings, personalProjectId, projectOwners, loaded, error, refresh };
+  return { rpc, bots, hosts, sections, projects, threadBindings, taskThreadIds, warnings, personalProjectId, projectOwners, loaded, error, refresh };
 }
 
 function BotEditor({ target, hosts, sections, projects, bots, projectOwners, onClose, onCreate, onUpdate, onCreateSection, onCreateProject, onBrowseProjects }: ProjectCreationActions & {
@@ -306,11 +310,12 @@ function RowContextMenu({ children, items }: { children: ReactElement; items: Me
   </ContextMenu.Root>;
 }
 
-function ConversationContextMenu({ children, thread, actions, onNavigate, items = [] }: {
+function ConversationContextMenu({ children, thread, actions, onNavigate, onResetContext, items = [] }: {
   children: ReactElement;
   thread: PluginSidebarThread;
   actions: PluginSidebarThreadActions;
   onNavigate: () => void;
+  onResetContext: (thread: PluginSidebarThread) => void;
   items?: MenuItem[];
 }) {
   const [renaming, setRenaming] = useState(false);
@@ -320,6 +325,7 @@ function ConversationContextMenu({ children, thread, actions, onNavigate, items 
       { label: "Rename…", action: () => setRenaming(true) },
       { label: "Open in split", action: () => { actions.open(thread.id, { split: true }); onNavigate(); } },
       { label: thread.isUnread ? "Mark as read" : "Mark as unread", action: () => { void actions.setRead(thread.id, thread.isUnread); } },
+      { label: "Reset context…", action: () => onResetContext(thread) },
       { label: "Archive conversation", action: () => actions.archive(thread.id) },
     ]}>{children}</RowContextMenu>
     {renaming ? <RenameConversationDialog title={thread.title ?? thread.titleFallback ?? "Untitled conversation"} onSave={(title) => actions.rename(thread.id, title)} onClose={() => setRenaming(false)} /> : null}
@@ -349,8 +355,8 @@ function BranchToggle({ title, count, expanded, childrenId, onToggle }: { title:
 
 type ReorderConversation = (threadId: string, targetThreadId: string, position: "before" | "after") => void;
 
-function ThreadRow({ thread, siblings, childrenByParent, activePath, actions, activeThreadId, onNavigate, onReorder, onNewInWorktree, onFork, onNest, onArchive, reorderDrag }: {
-  thread: PluginSidebarThread; siblings: PluginSidebarThread[]; childrenByParent: Map<string, PluginSidebarThread[]>; activePath: Set<string>; actions: PluginSidebarThreadActions; activeThreadId: string | null; onNavigate: () => void; onReorder: ReorderConversation; onNewInWorktree: (thread: PluginSidebarThread) => void; onFork: (thread: PluginSidebarThread) => void; onNest: (threadId: string, parentThreadId: string) => void; onArchive: (threadId: string) => void; reorderDrag: ReturnType<typeof useConversationReorder>;
+function ThreadRow({ thread, siblings, childrenByParent, activePath, actions, activeThreadId, onNavigate, onReorder, onNewInWorktree, onFork, onNest, onArchive, onResetContext, reorderDrag }: {
+  thread: PluginSidebarThread; siblings: PluginSidebarThread[]; childrenByParent: Map<string, PluginSidebarThread[]>; activePath: Set<string>; actions: PluginSidebarThreadActions; activeThreadId: string | null; onNavigate: () => void; onReorder: ReorderConversation; onNewInWorktree: (thread: PluginSidebarThread) => void; onFork: (thread: PluginSidebarThread) => void; onNest: (threadId: string, parentThreadId: string) => void; onArchive: (threadId: string) => void; onResetContext: (thread: PluginSidebarThread) => void; reorderDrag: ReturnType<typeof useConversationReorder>;
 }) {
   const split = experimental_useSidebarThreadSplit(thread.id);
   const children = childrenByParent.get(thread.id) ?? [];
@@ -379,7 +385,7 @@ function ThreadRow({ thread, siblings, childrenByParent, activePath, actions, ac
       if (event.shiftKey) onNest(source, thread.id);
       else onReorder(source, thread.id, position(event));
     }
-  }}><ConversationContextMenu thread={thread} actions={actions} onNavigate={onNavigate} items={[
+  }}><ConversationContextMenu thread={thread} actions={actions} onNavigate={onNavigate} onResetContext={onResetContext} items={[
     { label: "New conversation in worktree…", action: () => onNewInWorktree(thread) },
     { label: "Fork in same environment…", action: () => onFork(thread) },
     { label: "Move to top", action: () => onReorder(thread.id, siblings[0]!.id, "before"), disabled: siblings[0]?.id === thread.id },
@@ -391,7 +397,7 @@ function ThreadRow({ thread, siblings, childrenByParent, activePath, actions, ac
       <ConversationArchiveButton thread={thread} actions={actions} onArchive={onArchive} />
       <BranchToggle title={title} count={children.length} expanded={branch.expanded} childrenId={branch.childrenId} onToggle={branch.toggle} />
     </div>
-  </ConversationContextMenu>{children.length ? <ul id={branch.childrenId} className="conversation-children" hidden={!branch.expanded}>{branch.expanded ? children.map((child) => <ThreadRow key={child.id} thread={child} siblings={children} childrenByParent={childrenByParent} activePath={activePath} actions={actions} activeThreadId={activeThreadId} onNavigate={onNavigate} onReorder={onReorder} onNewInWorktree={onNewInWorktree} onFork={onFork} onNest={onNest} onArchive={onArchive} reorderDrag={reorderDrag} />) : null}</ul> : null}</li>;
+  </ConversationContextMenu>{children.length ? <ul id={branch.childrenId} className="conversation-children" hidden={!branch.expanded}>{branch.expanded ? children.map((child) => <ThreadRow key={child.id} thread={child} siblings={children} childrenByParent={childrenByParent} activePath={activePath} actions={actions} activeThreadId={activeThreadId} onNavigate={onNavigate} onReorder={onReorder} onNewInWorktree={onNewInWorktree} onFork={onFork} onNest={onNest} onArchive={onArchive} onResetContext={onResetContext} reorderDrag={reorderDrag} />) : null}</ul> : null}</li>;
 }
 
 function BotGroup({
@@ -413,6 +419,7 @@ function BotGroup({
   onFork,
   onNest,
   onArchive,
+  onResetContext,
   onNewConversation,
   onNewInProject,
   hasWorkProjects,
@@ -439,6 +446,7 @@ function BotGroup({
   onFork: (thread: PluginSidebarThread) => void;
   onNest: (threadId: string, parentThreadId: string) => void;
   onArchive: (threadId: string) => void;
+  onResetContext: (thread: PluginSidebarThread) => void;
   onNewConversation: () => void;
   onNewInProject: () => void;
   hasWorkProjects: boolean;
@@ -453,7 +461,7 @@ function BotGroup({
   const dropToTop = conversationDropTarget === "first" || Boolean(reorderDrag.target?.botRow);
   const dropHint = conversationDropTarget === "first" ? "Make first" : conversationDropTarget === "last" ? "Add to end" : dropToTop ? "Drop to make top conversation" : null;
   const portalScope = usePortalScopeProps();
-  const renderThread = (thread: PluginSidebarThread) => <ThreadRow key={thread.id} thread={thread} siblings={roots} childrenByParent={childrenByParent} activePath={activePath} actions={actions} activeThreadId={activeThreadId} onNavigate={onNavigate} onReorder={onReorder} onNewInWorktree={onNewInWorktree} onFork={onFork} onNest={onNest} onArchive={onArchive} reorderDrag={reorderDrag} />;
+  const renderThread = (thread: PluginSidebarThread) => <ThreadRow key={thread.id} thread={thread} siblings={roots} childrenByParent={childrenByParent} activePath={activePath} actions={actions} activeThreadId={activeThreadId} onNavigate={onNavigate} onReorder={onReorder} onNewInWorktree={onNewInWorktree} onFork={onFork} onNest={onNest} onArchive={onArchive} onResetContext={onResetContext} reorderDrag={reorderDrag} />;
   const botSelected = selected || threads.some((thread) => thread.id === activeThreadId);
   const latest = roots[0];
   const subtitle = [metadata.role, ownedProjectNames.join(", ")].filter(Boolean).join(" · ");
@@ -478,7 +486,7 @@ function BotGroup({
           </span>
           <span data-bot-drop-append data-drop-active={conversationDropTarget === "last"} className="min-w-0 flex-1">
             <span className="flex items-baseline gap-2">
-              <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-foreground">{metadata.name}</span>
+              <span className="bot-name min-w-0 flex-1 truncate text-[12px] font-medium text-foreground">{metadata.name}</span>
             </span>
             <span className="bot-subtitle block truncate text-[10px] leading-4 text-muted-foreground" title={dropHint ?? subtitleTitle}>{dropHint ?? subtitle}</span>
           </span>
@@ -508,6 +516,7 @@ function RecentRow({
   onAssign,
   onConversationDrag,
   onArchive,
+  onResetContext,
   draggingThreadId,
 }: {
   thread: PluginSidebarThread;
@@ -519,6 +528,7 @@ function RecentRow({
   onAssign: (thread: PluginSidebarThread) => void;
   onConversationDrag: (thread: PluginSidebarThread, event: ReactPointerEvent<HTMLElement>) => void;
   onArchive: (threadId: string) => void;
+  onResetContext: (thread: PluginSidebarThread) => void;
   draggingThreadId: string | null;
 }) {
   const split = experimental_useSidebarThreadSplit(thread.id);
@@ -528,7 +538,7 @@ function RecentRow({
   const detail = thread.environment?.branchName ?? thread.host?.name ?? "Personal conversation";
   return (
     <li>
-      <ConversationContextMenu thread={thread} actions={actions} onNavigate={onNavigate} items={[{ label: "Assign to bot…", action: () => onAssign(thread) }]}>
+      <ConversationContextMenu thread={thread} actions={actions} onNavigate={onNavigate} onResetContext={onResetContext} items={[{ label: "Assign to bot…", action: () => onAssign(thread) }]}>
       <div className="recent-row flex min-h-6 items-center rounded-md px-1 hover:bg-state-hover" data-conversation-dragging={draggingThreadId === thread.id} aria-current={activeThreadId === thread.id ? "page" : undefined} data-active-descendant={!branch.expanded && branch.containsActive}>
       <a
         {...split.splitProps}
@@ -561,7 +571,7 @@ function RecentRow({
       <BranchToggle title={title} count={children.length} expanded={branch.expanded} childrenId={branch.childrenId} onToggle={branch.toggle} />
       </div>
       </ConversationContextMenu>
-      {children.length ? <ul id={branch.childrenId} className="conversation-children" hidden={!branch.expanded}>{branch.expanded ? children.map((child) => <RecentRow key={child.id} thread={child} childrenByParent={childrenByParent} activePath={activePath} actions={actions} activeThreadId={activeThreadId} onNavigate={onNavigate} onAssign={onAssign} onConversationDrag={onConversationDrag} draggingThreadId={draggingThreadId} onArchive={onArchive} />) : null}</ul> : null}
+      {children.length ? <ul id={branch.childrenId} className="conversation-children" hidden={!branch.expanded}>{branch.expanded ? children.map((child) => <RecentRow key={child.id} thread={child} childrenByParent={childrenByParent} activePath={activePath} actions={actions} activeThreadId={activeThreadId} onNavigate={onNavigate} onAssign={onAssign} onConversationDrag={onConversationDrag} draggingThreadId={draggingThreadId} onArchive={onArchive} onResetContext={onResetContext} />) : null}</ul> : null}
     </li>
   );
 }
@@ -572,13 +582,25 @@ function BotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
   const navigate = useBbNavigate();
   const portalScope = usePortalScopeProps();
   const [conversation, setConversation] = useState<ConversationTarget | null>(null);
-  const { rpc, bots, hosts, sections, projects, threadBindings, warnings, personalProjectId, projectOwners, loaded, error, refresh } = useBotData();
+  const { rpc, bots, hosts, sections, projects, threadBindings, taskThreadIds, warnings, personalProjectId, projectOwners, loaded, error, refresh } = useBotData();
   const [actionError, setActionError] = useState<string | null>(null);
   const [assigning, setAssigning] = useState<PluginSidebarThread | null>(null);
+  const [resettingContext, setResettingContext] = useState<PluginSidebarThread | null>(null);
   const [showOtherChats, setShowOtherChats] = useState(false);
   const chatsOtherId = useId();
   const [editor, setEditor] = useState<EditorTarget | null>(null);
   const [showHidden, setShowHidden] = useState(false);
+  const [showOtherBots, setShowOtherBots] = useState(() => { try { return localStorage.getItem("bots:others-expanded") === "true"; } catch { return false; } });
+  const [pinnedIds, setPinnedIds] = useState<Record<string, string>>(() => { try { return Object.fromEntries(["chief", "sokrates", "tutor"].flatMap(name => { const id = localStorage.getItem(`bots:pinned-${name}`); return id ? [[name, id]] : []; })); } catch { return {}; } });
+  const otherBotsId = useId();
+  const pinnedBots = ["chief", "sokrates", "tutor"].flatMap(name => {
+    const matches = bots.filter(bot => bot.name.trim().toLocaleLowerCase() === name);
+    const bot = bots.find(bot => bot.id === pinnedIds[name]) ?? (matches.length === 1 ? matches[0] : undefined);
+    return bot ? [{ name, bot }] : [];
+  }).filter(({ bot }, index, rows) => rows.findIndex(row => row.bot.id === bot.id) === index);
+  const pinned = new Set(pinnedBots.map(({ bot }) => bot.id));
+  useEffect(() => { if (pinnedBots.some(({ name, bot }) => pinnedIds[name] !== bot.id)) setPinnedIds({ ...pinnedIds, ...Object.fromEntries(pinnedBots.map(({ name, bot }) => [name, bot.id])) }); }, [bots, pinnedIds]);
+  useEffect(() => { try { for (const [name, id] of Object.entries(pinnedIds)) localStorage.setItem(`bots:pinned-${name}`, id); localStorage.setItem("bots:others-expanded", String(showOtherBots)); } catch { /* Optional client preferences. */ } }, [pinnedIds, showOtherBots]);
   const [addingSection, setAddingSection] = useState(false);
   const [creatingProject, setCreatingProject] = useState(false);
   const projectActions: ProjectCreationActions = {
@@ -630,21 +652,22 @@ function BotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
   });
   const outsideDropTarget = conversationDrop.drag?.botId
     ? JSON.parse(conversationDrop.drag.botId) as { botId: string; placeFirst: boolean } : null;
-  const selectedBotId = activeThreadId ? owners.get(activeThreadId) : undefined;
+  const standaloneThreads = useMemo(() => standaloneConversations(sidebar.threads, taskThreadIds), [sidebar.threads, taskThreadIds]);
+  const selectedBotId = activeThreadId && standaloneThreads.some(thread => thread.id === activeThreadId) ? owners.get(activeThreadId) : undefined;
   const threadsByBot = useMemo(() => {
     const result = new Map<string, PluginSidebarThread[]>();
-    for (const thread of sidebar.threads) {
+    for (const thread of standaloneThreads) {
       const botId = owners.get(thread.id);
       if (!botId) continue;
       const group = result.get(botId) ?? []; group.push(thread); result.set(botId, group);
     }
     return result;
-  }, [sidebar.threads, owners]);
+  }, [standaloneThreads, owners]);
   const lastActivityByBot = useMemo(() => new Map([...threadsByBot].map(([id, threads]) => [id, threads.reduce((latest, thread) => Math.max(latest, thread.updatedAt, thread.latestAttentionAt), 0)])), [threadsByBot]);
-  const hiddenBots = bots.filter((bot) => bot.hiddenUntilActivity && (lastActivityByBot.get(bot.id) ?? 0) <= (bot.hiddenAt ?? Number.MAX_SAFE_INTEGER));
+  const hiddenBots = bots.filter((bot) => !pinned.has(bot.id) && bot.hiddenUntilActivity && (lastActivityByBot.get(bot.id) ?? 0) <= (bot.hiddenAt ?? Number.MAX_SAFE_INTEGER));
   const hiddenIds = new Set(hiddenBots.map((bot) => bot.id));
   // A bot needs neither a linked project nor a main conversation to be visible.
-  const shownBots = bots.filter((bot) => showHidden || !hiddenIds.has(bot.id));
+  const shownBots = bots.filter((bot) => !pinned.has(bot.id) && (showHidden || !hiddenIds.has(bot.id)));
   const sectionGroups = [{ id: null as string | null, name: "Main" }, ...sections.map((section) => ({ id: section.id as string | null, name: section.name }))]
     .map((section) => ({ ...section, bots: shownBots.filter((bot) => (sections.some((entry) => entry.id === bot.sectionId) ? bot.sectionId : null) === section.id) }))
     .filter((section) => section.id !== null || section.bots.length > 0 || draggedBotId !== null);
@@ -679,6 +702,7 @@ function BotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
       if (placeFirst !== undefined) {
         // Reveal as soon as assignment succeeds, even if refreshing the list is slow.
         setShownTopicBots(current => new Set([...current, botId]));
+        if (!pinned.has(botId)) setShowOtherBots(true);
         setDroppedConversation({ botId, threadId: thread.id });
       }
       await refresh();
@@ -790,38 +814,7 @@ function BotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
     else await openBotConversation(bot);
   }
 
-  const chatsTree = useMemo(() => conversationTree(
-    sidebar.threads.filter((thread) => thread.originPluginId !== "task-threads" && !owners.has(thread.id) && !locallyArchived.has(thread.id)),
-    null, activeThreadId, 8,
-  ), [sidebar.threads, owners, activeThreadId, locallyArchived]);
-  const renderChat = (thread: PluginSidebarThread) => <RecentRow key={thread.id} thread={thread} childrenByParent={chatsTree.childrenByParent} activePath={chatsTree.activePath} actions={actions} activeThreadId={activeThreadId} onNavigate={onNavigate} onAssign={setAssigning} onConversationDrag={(row, event) => { if (!owners.has(row.id) && !assignmentRequests.current.has(row.id)) conversationDrop.begin(row, event); }} draggingThreadId={conversationDrop.drag?.threadId ?? null} onArchive={archiveThread} />;
-  return (
-    <TooltipProvider>
-    <div ref={sidebarElement} className="bots-sidebar flex h-full min-h-0 flex-col overflow-hidden px-1.5 pb-1.5" data-conversation-dragging={Boolean(conversationDrop.drag)}>
-      <div className="min-h-0 flex-1 overflow-y-auto pr-0.5">
-        {sidebar.status === "loading" || !loaded ? <p className="px-2 py-4 text-sm text-muted-foreground">Loading bots…</p> : null}
-        {sidebar.status === "error" || error || actionError ? <p role="alert" className="px-2 py-3 text-xs text-destructive">{actionError ?? error ?? "Could not load the sidebar."}</p> : null}
-        {warnings.map((warning, index) => <p key={`${index}:${warning}`} role="status" className="px-2 py-1 text-xs text-muted-foreground">{warning}</p>)}
-        <div className="flex items-center justify-between px-1.5 pb-1">
-          <span className="text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Bots</span>
-          <DropdownMenu.Root><DropdownMenu.Trigger asChild><button type="button" className="flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-state-hover" aria-label="Create…" title="Create…"><TinyIcon name="plus" /></button></DropdownMenu.Trigger><DropdownMenu.Portal><DropdownMenu.Content {...portalScope} align="end" sideOffset={4} aria-label="Create" className="z-50 min-w-36 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md">
-            <DropdownMenu.Item className={MENU_ITEM_CLASS} onSelect={() => { setAddingSection(false); setEditor({ kind: "create" }); }}>Bot</DropdownMenu.Item>
-            <DropdownMenu.Item className={MENU_ITEM_CLASS} onSelect={() => setAddingSection(true)}>Section</DropdownMenu.Item>
-            <DropdownMenu.Item className={MENU_ITEM_CLASS} onSelect={() => { setAddingSection(false); setCreatingProject(true); }}>Project</DropdownMenu.Item>
-          </DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu.Root>
-        </div>
-        {addingSection ? <form className="mb-2 flex gap-1 px-1.5" onSubmit={(event) => event.preventDefault()}><Input autoFocus className="h-7 min-w-0 text-xs" aria-label="Section name" value={sectionName} maxLength={80} onChange={(event) => setSectionName(event.target.value)} placeholder="Section name" /><Button type="button" size="sm" className="h-7 px-2" disabled={!sectionName.trim() || sectionPending} onClick={() => run(addSection)}>Add</Button><button type="button" className="px-1 text-xs text-muted-foreground" aria-label="Cancel section creation" disabled={sectionPending} onClick={() => setAddingSection(false)}>Cancel</button></form> : null}
-        <div className="space-y-2">
-          {sectionGroups.map((section) => <section key={section.id ?? "unassigned"} className="bot-section rounded-md" data-section-id={section.id ?? "unassigned"} onDragOver={(event) => { if (draggedBotId) event.preventDefault(); }} onDrop={(event) => { event.preventDefault(); if (draggedBotId) run(() => moveBot(draggedBotId, section.id, null)); setDraggedBotId(null); }}>
-            {section.id !== null ? <RowContextMenu items={[
-              { label: "New section…", action: () => setAddingSection(true) },
-              ...(section.id ? [
-                { label: "Rename section…", action: () => setEditingSection(sections.find((entry) => entry.id === section.id) ?? null) },
-                { label: "Delete section", action: () => { if (window.confirm(`Delete “${section.name}”? Its bots will move to Main.`)) void rpc.call("section_delete", { sectionId: section.id! }).then(refresh); } },
-              ] : []),
-            ]}><div className="px-1.5 pb-0.5 text-[9px] font-semibold uppercase tracking-[0.1em] text-muted-foreground" tabIndex={0}>{section.name}</div></RowContextMenu> : null}
-            {section.id === null && section.bots.length === 0 && draggedBotId ? <div className="rounded border border-dashed border-border px-2 py-2 text-[10px] text-muted-foreground">Move to Main</div> : null}
-            <div className="space-y-px">{section.bots.map((metadata, index) => {
+  const renderBot = (metadata: BotMetadata, section: { id: string | null; bots: BotMetadata[] }, index: number) => {
               const botId = metadata.id;
               const botThreads = (threadsByBot.get(botId) ?? []).filter((thread) => !thread.isArchived && !locallyArchived.has(thread.id));
               return <div key={botId} onDragOver={(event) => { if (draggedBotId && draggedBotId !== botId) event.preventDefault(); }} onDrop={(event) => {
@@ -841,10 +834,46 @@ function BotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
                 onNewInProject={() => openLinked(metadata, "project")}
                 hasWorkProjects={availableWorkProjects(projects, metadata, personalProjectId).length > 0}
                 onNewInWorktree={(thread) => openLinked(metadata, "worktree", thread)}
-                onFork={(thread) => openFork(metadata, thread)} onNest={nestConversation} onArchive={archiveThread}
+                onFork={(thread) => openFork(metadata, thread)} onNest={nestConversation} onArchive={archiveThread} onResetContext={setResettingContext}
                 onDragStart={(event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", botId); setDraggedBotId(botId); }}
                 onDragEnd={() => setDraggedBotId(null)} dragging={draggedBotId === botId} conversationDropTarget={outsideDropTarget?.botId === botId ? outsideDropTarget.placeFirst ? "first" : "last" : null} onNavigate={onNavigate} /></div>;
-            })}</div>
+            
+  };
+
+  const chatsTree = useMemo(() => conversationTree(
+    standaloneThreads.filter((thread) => !owners.has(thread.id) && !locallyArchived.has(thread.id)),
+    null, activeThreadId, 8,
+  ), [standaloneThreads, owners, activeThreadId, locallyArchived]);
+  const renderChat = (thread: PluginSidebarThread) => <RecentRow key={thread.id} thread={thread} childrenByParent={chatsTree.childrenByParent} activePath={chatsTree.activePath} actions={actions} activeThreadId={activeThreadId} onNavigate={onNavigate} onAssign={setAssigning} onConversationDrag={(row, event) => { if (!owners.has(row.id) && !assignmentRequests.current.has(row.id)) conversationDrop.begin(row, event); }} draggingThreadId={conversationDrop.drag?.threadId ?? null} onArchive={archiveThread} onResetContext={setResettingContext} />;
+  return (
+    <TooltipProvider>
+    <div ref={sidebarElement} className="bots-sidebar flex h-full min-h-0 flex-col overflow-hidden px-1.5 pb-1.5" data-conversation-dragging={Boolean(conversationDrop.drag)}>
+      <div className="min-h-0 flex-1 overflow-y-auto pr-0.5">
+        {sidebar.status === "loading" || !loaded ? <p className="px-2 py-4 text-sm text-muted-foreground">Loading bots…</p> : null}
+        {sidebar.status === "error" || error || actionError ? <p role="alert" className="px-2 py-3 text-xs text-destructive">{actionError ?? error ?? "Could not load the sidebar."}</p> : null}
+        {warnings.map((warning, index) => <p key={`${index}:${warning}`} role="status" className="px-2 py-1 text-xs text-muted-foreground">{warning}</p>)}
+        <div className="bots-section-header flex items-center justify-between px-1.5 pb-1">
+          <span className="bots-heading text-muted-foreground">Bots</span>
+          <DropdownMenu.Root><DropdownMenu.Trigger asChild><button type="button" className="flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-state-hover" aria-label="Create…" title="Create…"><TinyIcon name="plus" /></button></DropdownMenu.Trigger><DropdownMenu.Portal><DropdownMenu.Content {...portalScope} align="end" sideOffset={4} aria-label="Create" className="z-50 min-w-36 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md">
+            <DropdownMenu.Item className={MENU_ITEM_CLASS} onSelect={() => { setAddingSection(false); setShowOtherBots(true); setEditor({ kind: "create" }); }}>Bot</DropdownMenu.Item>
+            <DropdownMenu.Item className={MENU_ITEM_CLASS} onSelect={() => setAddingSection(true)}>Section</DropdownMenu.Item>
+            <DropdownMenu.Item className={MENU_ITEM_CLASS} onSelect={() => { setAddingSection(false); setCreatingProject(true); }}>Project</DropdownMenu.Item>
+          </DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu.Root>
+        </div>
+        {addingSection ? <form className="mb-2 flex gap-1 px-1.5" onSubmit={(event) => event.preventDefault()}><Input autoFocus className="h-7 min-w-0 text-xs" aria-label="Section name" value={sectionName} maxLength={80} onChange={(event) => setSectionName(event.target.value)} placeholder="Section name" /><Button type="button" size="sm" className="h-7 px-2" disabled={!sectionName.trim() || sectionPending} onClick={() => run(addSection)}>Add</Button><button type="button" className="px-1 text-xs text-muted-foreground" aria-label="Cancel section creation" disabled={sectionPending} onClick={() => setAddingSection(false)}>Cancel</button></form> : null}
+        {pinnedBots.map(({ bot }) => <div key={bot.id} className="bots-pinned" data-pinned-bot={bot.id}>{renderBot(bot, { id: bot.sectionId, bots: [bot] }, 0)}</div>)}
+        {!!pinned.size && bots.length > pinned.size && <button type="button" className="bots-others-toggle" aria-expanded={showOtherBots} aria-controls={otherBotsId} onClick={() => setShowOtherBots(value => !value)}><span className={showOtherBots ? "rotate-90" : ""}><TinyIcon name="chevron" /></span>Ďalší boti <span>{bots.length - pinned.size}</span></button>}
+        <div id={otherBotsId} hidden={!!pinned.size && !showOtherBots} className="space-y-2">
+          {(!pinned.size || showOtherBots) && sectionGroups.map((section) => <section key={section.id ?? "unassigned"} className="bot-section rounded-md" data-section-id={section.id ?? "unassigned"} onDragOver={(event) => { if (draggedBotId) event.preventDefault(); }} onDrop={(event) => { event.preventDefault(); if (draggedBotId) run(() => moveBot(draggedBotId, section.id, null)); setDraggedBotId(null); }}>
+            {section.id !== null ? <RowContextMenu items={[
+              { label: "New section…", action: () => setAddingSection(true) },
+              ...(section.id ? [
+                { label: "Rename section…", action: () => setEditingSection(sections.find((entry) => entry.id === section.id) ?? null) },
+                { label: "Delete section", action: () => { if (window.confirm(`Delete “${section.name}”? Its bots will move to Main.`)) void rpc.call("section_delete", { sectionId: section.id! }).then(refresh); } },
+              ] : []),
+            ]}><div className="px-1.5 pb-0.5 text-[9px] font-semibold uppercase tracking-[0.1em] text-muted-foreground" tabIndex={0}>{section.name}</div></RowContextMenu> : null}
+            {section.id === null && section.bots.length === 0 && draggedBotId ? <div className="rounded border border-dashed border-border px-2 py-2 text-[10px] text-muted-foreground">Move to Main</div> : null}
+            <div className="space-y-px">{section.bots.map((metadata, index) => renderBot(metadata, section, index))}</div>
           </section>)}
         </div>
         {loaded && bots.length === 0 ? (
@@ -853,7 +882,7 @@ function BotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
             Create your first bot
           </button>
         ) : null}
-        {hiddenBots.length ? <div className="bots-list-footer px-1.5 pt-2">
+        {(!pinned.size || showOtherBots) && hiddenBots.length ? <div className="bots-list-footer px-1.5 pt-2">
           <button type="button" className="h-5 rounded px-1.5 text-[9px] text-muted-foreground hover:bg-state-hover" aria-pressed={showHidden} onClick={() => setShowHidden((current) => !current)}>{hiddenBots.length} hidden</button>
         </div> : null}
       </div>
@@ -872,15 +901,18 @@ function BotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
       {assigning ? <AssignConversationDialog bots={bots} title={assigning.title ?? assigning.titleFallback ?? "Untitled conversation"} onClose={() => setAssigning(null)} onAssign={async (botId) => {
         await assignConversation(assigning, botId);
       }} /> : null}
+      {resettingContext ? <ResetConversationContextDialog threadId={resettingContext.id} title={resettingContext.title ?? resettingContext.titleFallback ?? "Untitled conversation"} onClose={() => setResettingContext(null)} /> : null}
       {conversation ? <ConversationDialog target={conversation} onClose={() => setConversation(null)} onCreate={async (request) => {
         const bot = bots.find((bot) => bot.id === conversation.bot.id);
         if (!bot) throw new Error("This bot is no longer available.");
         if (!allowsConversationProject(request.projectId, bot, personalProjectId, projects)) {
           throw new Error("Choose no project or an available work project.");
         }
-        const { threadId } = conversation.kind === "fork"
+        const created = conversation.kind === "fork"
           ? await rpc.call("conversation_fork", { botId: bot.id, sourceThreadId: conversation.sourceThreadId!, request })
           : await rpc.call("conversation_create", { botId: bot.id, request, makeMain: conversation.makeMain });
+        if ("rejected" in created) throw new Error(created.rejected.message);
+        const { threadId } = created;
         setConversation(null); refresh();
         navigate.toThread(threadId);
         onNavigate();
@@ -920,6 +952,8 @@ function BotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
 }
 
 export default definePluginApp((app) => {
+  app.slots.experimental_threadHeaderAction({ id: "conversation-identity", title: "Účastníci konverzácie", component: ThreadIdentity });
+  app.slots.experimental_threadHeaderAction({ id: "conversation-context-reset", title: "Reset convo", component: ThreadContextReset });
   app.slots.experimental_threadList({
     id: "bot-projects",
     title: "Bots Sidebar",

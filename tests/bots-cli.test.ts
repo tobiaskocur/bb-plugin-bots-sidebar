@@ -113,8 +113,12 @@ it("rejects duplicate names and empty conversation lists without routing side ef
   expect((await run(["message",a.name,"Hi"])).stderr).toContain("Several bots");
   host.store.save({...host.store.require(b.id),mainThreadId:null});
   host.threads.delete(b.id);
-  expect((await run(["message",b.id,"Hi"])).stderr).toContain("no visible conversation");
+  const missing = await run(["message",b.id,"Hi"]);
+  expect(missing.stderr).toContain("no visible conversation");
+  expect(missing.stderr).toContain("For task work, use bb_tasks add/start");
+  expect(missing.stderr).toContain("no prior Bots chat is required");
   expect(send).not.toHaveBeenCalled();
+  expect(host.harness.inspection.sdk.callsTo("threads.spawn")).toEqual([]);
 });
 it("routes default messages to the first ordered root instead of the legacy main", async () => {
   const { host, b, run } = await setup();
@@ -126,6 +130,20 @@ it("routes default messages to the first ordered root instead of the legacy main
   const listed = JSON.parse((await run(["list", "--json"])).stdout!);
   expect(listed.bots.find((bot: { id: string }) => bot.id === b.id).mainThreadId).toBe("preferred");
   expect(host.store.require(b.id).mainThreadId).toBe(b.id);
+});
+it("ignores task chats for default message routing and activity, but permits explicit same-bot replies", async () => {
+  const { host, b, run, send } = await setup();
+  host.threads.set("task", makeThreadResponse({ id: "task", status: "active", runtime: { displayStatus: "active", hostReconnectGraceExpiresAt: null } }));
+  host.store.bind("task", b.id); host.store.bindTask("task", "task-1");
+  host.store.mutate(b.id, current => ({ ...current, threadOrder: ["task", b.id] }));
+  const listed = JSON.parse((await run(["list", "--json"])).stdout!);
+  expect(listed.bots.find((bot: { id: string }) => bot.id === b.id)).toMatchObject({ mainThreadId: b.id, status: "idle" });
+  expect((await run(["message", b.id, "Review"])).exitCode).toBe(0);
+  expect(host.harness.inspection.sdk.callsTo("threads.send")[0]?.[0]).toMatchObject({ threadId: b.id });
+  send.mockClear();
+  expect((await run(["message", b.id, "Explicit reply", "--thread", "task"])).exitCode).toBe(0);
+  expect(host.harness.inspection.sdk.callsTo("threads.send").at(-1)?.[0]).toMatchObject({ threadId: "task" });
+  expect(host.store.owner("task")).toBe(b.id);
 });
 it("resolves inherited reply targets read-only and does not retry failed delivery",async () => {
   const {host,a,b,run}=await setup();

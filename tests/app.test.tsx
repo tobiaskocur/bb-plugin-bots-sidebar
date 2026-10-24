@@ -13,6 +13,7 @@ async function mount(withChat = false, status: Partial<ReturnType<typeof thread>
     activeThreadId: "main", activeProjectId: "project", isCompactViewport: false,
     onNavigate, searchQuery: "", Original: () => null,
   }, {
+    settings: { showChats: true },
     sidebarThreads: {
       projects: [{ id: "project", name: "Test bot", isPersonal: false }, ...(withChat ? [{ id: "personal", name: "Personal", isPersonal: true }] : []), ...(withHidden ? [{ id: "hidden", name: "Hidden bot", isPersonal: false }] : [])],
       threads: [thread("main", 1000), ...Array.from({ length: 10 }, (_, i) => thread(String(i), 100 - i, i === 0 ? status : {})), ...(withChat ? [thread("chat", 200, { ...status, projectId: "personal", environment: null })] : [])],
@@ -84,7 +85,7 @@ describe("Bots sidebar", () => {
     const menu = await slot.findByRole("menu");
     expect(menu.hasAttribute("data-bb-plugin-root")).toBe(true);
     expect(Array.from(menu.querySelectorAll('[role="menuitem"]')).every(item => item.classList.contains("bot-menu-item"))).toBe(true);
-    expect(Array.from(menu.querySelectorAll('[role="menuitem"]'), (item) => item.textContent)).toEqual(["Assign to bot…", "Rename…", "Open in split", "Mark as unread", "Archive conversation"]);
+    expect(Array.from(menu.querySelectorAll('[role="menuitem"]'), (item) => item.textContent)).toEqual(["Assign to bot…", "Rename…", "Open in split", "Mark as unread", "Reset context…", "Archive conversation"]);
     fireEvent.click(slot.getByRole("menuitem", { name: "Archive conversation" }));
     expect(slot.inspection.sidebarActionCalls).toContainEqual({ method: "archive", threadId: "chat" });
   });

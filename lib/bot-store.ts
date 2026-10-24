@@ -12,6 +12,10 @@ export function createBotStore(bb: BbPluginApi) {
     "CREATE TABLE bot_project_owners (project_id TEXT PRIMARY KEY, bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE, assigned_at INTEGER NOT NULL)",
     "CREATE INDEX bot_project_owners_by_bot ON bot_project_owners(bot_id)",
     "ALTER TABLE bot_starts ADD COLUMN project_id TEXT",
+    "ALTER TABLE bot_threads ADD COLUMN task_id TEXT",
+    "ALTER TABLE bot_starts ADD COLUMN task_id TEXT",
+    "ALTER TABLE bot_threads ADD COLUMN quick_chat INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE bot_starts ADD COLUMN quick_chat INTEGER NOT NULL DEFAULT 0",
   ]);
   const legacySchema = metadataSchema.omit({ stateReady: true, legacyHomeProjectId: true }).extend({ homePath: z.string(), homeProjectId: z.string().nullable() }).strict();
   const raw = (id: string) => db.prepare("SELECT data FROM bots WHERE id = ?").get(id) as { data: string } | undefined;
@@ -53,6 +57,17 @@ export function createBotStore(bb: BbPluginApi) {
     if (existing && existing !== botId) throw new Error("Conversation already belongs to another bot");
     db.prepare("INSERT OR IGNORE INTO bot_threads(thread_id,bot_id) VALUES (?,?)").run(threadId, botId);
   };
+  const taskId = (threadId: string): string | null => (db.prepare("SELECT task_id FROM bot_threads WHERE thread_id = ?").get(threadId) as { task_id: string | null } | undefined)?.task_id ?? null;
+  const bindTask = (threadId: string, id: string) => {
+    if (!owner(threadId)) throw new Error("Task conversation must already belong to a bot");
+    const current = taskId(threadId);
+    if (current && current !== id) throw new Error("Conversation already belongs to another task");
+    db.prepare("UPDATE bot_threads SET task_id = ?, quick_chat = 0 WHERE thread_id = ?").run(id, threadId);
+  };
+  const bindQuick = (threadId: string) => {
+    if (!owner(threadId) || taskId(threadId)) throw new Error("Quick conversation must belong to a bot and not a task");
+    db.prepare("UPDATE bot_threads SET quick_chat = 1 WHERE thread_id = ?").run(threadId);
+  };
   const ownerQuery = "SELECT p.project_id AS projectId, p.bot_id AS botId, p.assigned_at AS assignedAt FROM bot_project_owners p JOIN bots b ON b.id = p.bot_id WHERE EXISTS (SELECT 1 FROM json_each(b.data, '$.linkedProjectIds') j WHERE j.value = p.project_id)";
   const rawProjectOwner = (projectId: string) => db.prepare("SELECT bot_id AS botId FROM bot_project_owners WHERE project_id = ?").get(projectId) as { botId: string } | undefined;
   const projectOwner = (projectId: string) => db.prepare(`${ownerQuery} AND p.project_id = ?`).get(projectId) as ProjectOwnership | undefined;
@@ -76,7 +91,10 @@ export function createBotStore(bb: BbPluginApi) {
     }).immediate();
   }
   return {
-    get, list, save, state, setState, owner, bind, projectOwner, projectOwners, ownedProjects, saveWithProjects,
+    get, list, save, state, setState, owner, bind, taskId, bindTask, bindQuick,
+    // Historical public name: all Tasks-managed conversations, including Quick.
+    taskThreadIds: () => (db.prepare("SELECT thread_id FROM bot_threads WHERE task_id IS NOT NULL OR quick_chat = 1").all() as { thread_id: string }[]).map(row => row.thread_id),
+    projectOwner, projectOwners, ownedProjects, saveWithProjects,
     changeProjectRole(id: string, projectId: string, action: "join" | "leave" | "own" | "release") {
       return db.transaction(() => {
         const bot = get(id); if (!bot) throw new Error("Bot no longer exists");
@@ -148,10 +166,11 @@ export function createBotStore(bb: BbPluginApi) {
     bindings(): { threadId: string; botId: string }[] { return db.prepare("SELECT thread_id AS threadId, bot_id AS botId FROM bot_threads ORDER BY thread_id").all() as { threadId: string; botId: string }[]; },
     sections(): BotSection[] { return (state<unknown[]>("sections") ?? []).map((value) => sectionSchema.parse(value)).sort((a, b) => a.order - b.order); },
     saveSections(sections: BotSection[]) { setState("sections", sections.map((value) => sectionSchema.parse(value))); },
-    stageStart(token: string, botId: string, projectId: string) { db.prepare("INSERT INTO bot_starts(token,bot_id,created_at,project_id) VALUES (?,?,?,?)").run(token, botId, Date.now(), projectId); },
-    pendingStartContext(token: string): { botId: string; projectId: string | null } | null { return db.prepare("SELECT bot_id AS botId, project_id AS projectId FROM bot_starts WHERE token = ?").get(token) as { botId: string; projectId: string | null } | undefined ?? null; },
+    stageStart(token: string, botId: string, projectId: string, taskId?: string, quick = false) { db.prepare("INSERT INTO bot_starts(token,bot_id,created_at,project_id,task_id,quick_chat) VALUES (?,?,?,?,?,?)").run(token, botId, Date.now(), projectId, taskId ?? null, Number(quick)); },
+    pendingStartContext(token: string): { botId: string; projectId: string | null; taskId: string | null; quick: number } | null { return db.prepare("SELECT bot_id AS botId, project_id AS projectId, task_id AS taskId, quick_chat AS quick FROM bot_starts WHERE token = ?").get(token) as { botId: string; projectId: string | null; taskId: string | null; quick: number } | undefined ?? null; }, 
+
     pendingStart(token: string): string | null { return (db.prepare("SELECT bot_id FROM bot_starts WHERE token = ?").get(token) as { bot_id: string } | undefined)?.bot_id ?? null; },
-    finishStart(token: string, threadId: string) { db.transaction(() => { const botId = this.pendingStart(token); if (!botId) throw new Error("Unknown bot conversation start"); bind(threadId, botId); db.prepare("DELETE FROM bot_starts WHERE token = ?").run(token); })(); },
+    finishStart(token: string, threadId: string) { db.transaction(() => { const start = this.pendingStartContext(token); if (!start) throw new Error("Unknown bot conversation start"); bind(threadId, start.botId); if (start.taskId) bindTask(threadId, start.taskId); if (start.quick) bindQuick(threadId); db.prepare("DELETE FROM bot_starts WHERE token = ?").run(token); })(); },
     cancelStart(token: string) { db.prepare("DELETE FROM bot_starts WHERE token = ?").run(token); },
   };
 }
