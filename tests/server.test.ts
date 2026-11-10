@@ -383,13 +383,12 @@ describe("v2 state import", () => {
 
 it("injects fixed guidance, SOUL and all compliant memory, without archived bot AGENTS", async () => {
   const host = await setup(); const bot = await host.create();
-  host.store.save({ ...bot, name: "N".repeat(120), role: "R".repeat(80), soul: "Unique soul " + "s".repeat(4084), agents: "Archived instructions must not run", memory: "m".repeat(3000) });
+  host.store.save({ ...bot, name: "N".repeat(120), role: "R".repeat(80), soul: "Unique soul " + "s".repeat(400), agents: "Archived instructions must not run", memory: "m".repeat(3000) });
   host.store.bind("configured", bot.id);
   const configuration = await host.harness.behavior.resolveAgentConfiguration(makePluginAgentConfigurationContext({ thread: { id: "configured" } }));
   expect(configuration.instructions).toContain("Unique soul");
   expect(configuration.instructions).toContain("m".repeat(3000));
-  expect(configuration.instructions!.length).toBeLessThanOrEqual(4096);
-  expect(configuration.instructions).toContain("[Truncated: use bot_read_state for complete state.]");
+  expect(configuration.instructions).toContain("s".repeat(400)); // test harness SDK 0.6.79 still clips at 4096; real limit is 32768 (see bots-cli test)
   const guidance = host.harness.inspection.registrations.agentTools.find(tool => tool.name === "bot_read_state")!.instructions!;
   expect(guidance).toContain('"action":"overwrite"');
   expect(configuration.instructions).not.toContain("Archived instructions must not run");

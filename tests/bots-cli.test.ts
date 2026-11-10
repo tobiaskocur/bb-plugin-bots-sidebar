@@ -91,7 +91,7 @@ it("keeps complete compliant memory inside BB instruction budget with relationsh
   const {a}=await setup();
   const memory="m".repeat(3000);
   const result=botInstructions({...a,name:"n".repeat(120),role:"r".repeat(80),id:"i".repeat(128),soul:"s".repeat(4000),memory},{id:'"'.repeat(80),name:'"'.repeat(100),role:"unjoined",ownerBotId:'"'.repeat(80),ownerName:'"'.repeat(120)});
-  expect(result.length).toBeLessThanOrEqual(4096); expect(result).toContain(memory);
+  expect(result.length).toBeLessThanOrEqual(32768); expect(result).toContain(memory); expect(result).toContain("s".repeat(4000));
   expect(BOT_GUIDANCE.length).toBeLessThanOrEqual(4096);
 });
 

@@ -14,7 +14,8 @@ export const BOT_GUIDANCE = [
   'Memory must stay within 3000 characters. If an update would exceed the limit, read the complete memory with bot_read_state({"target":"memory"}), condense it, and call bot_update_state({"target":"memory","action":"overwrite","content":"...","expectedSha256":"<sha256 from read>"}). A conflict requires another read and merge; never overwrite with stale content. Keep memory concise and factual.'
 ].join("\n\n");
 
-const DYNAMIC_MAX_CHARS = 4096; // PluginAgentConfiguration.instructions SDK contract.
+const DYNAMIC_MAX_CHARS = 32768; // PluginAgentConfiguration.instructions SDK contract (BB 0.49+).
+const SOUL_MAX_CHARS = 4096; // SOUL.md storage cap: the full identity always fits.
 const TRUNCATED = "\n[Truncated: use bot_read_state for complete state.]";
 function excerpt(text: string, budget: number) {
   if (budget <= 0) return "";
@@ -25,6 +26,6 @@ export function botInstructions(bot: BotMetadata, project?: BotProjectContext) {
   const header = `# Bot: ${bot.name.slice(0, 120)}\nBot ID: ${bot.id.slice(0, 128)}\nRole: ${bot.role.slice(0, 80)}${project ? `\n\n## Project relationship\n${excerpt(projectContextInstructions(project), 550)}` : ""}\n\n## Identity (SOUL.md)\n`;
   // Existing oversized memory remains readable through the tool; never trim storage.
   const memory = `\n\n## Memory (MEMORY.md)\n${excerpt(bot.memory, MEMORY_MAX_CHARS)}`;
-  const soulBudget = Math.min(1300, DYNAMIC_MAX_CHARS - header.length - memory.length);
+  const soulBudget = Math.min(SOUL_MAX_CHARS, DYNAMIC_MAX_CHARS - header.length - memory.length);
   return header + excerpt(bot.soul, soulBudget) + memory;
 }
