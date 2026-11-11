@@ -177,6 +177,27 @@ describe("private bot identities", () => {
     await expect(resolver!(context("unassigned"))).resolves.toEqual([]);
   });
 
+  it("passes a bot's piProfile setting to its root Pi thread only", async () => {
+    const host = await setup();
+    const resolver = host.harness.inspection.registrations.providerEnvResolvers.get("pi")!;
+    const profile = { skills: ["orchestration"], hideTools: ["fusion_*"] };
+    host.seedLegacy({ ...legacyRecord(), id: "bot_lean", settings: { piProfile: profile } });
+    host.seedLegacy({ ...legacyRecord(), id: "bot_bad", settings: { piProfile: { skills: "all" } } });
+    host.seedLegacy({ ...legacyRecord(), id: "bot_plain" });
+    const context = (threadId: string) => ({ threadId, projectId: "project", hostId: "host-project" });
+    for (const [id, bot] of [["lean", "bot_lean"], ["bad", "bot_bad"], ["plain", "bot_plain"]]) {
+      host.threads.set(id, makeThreadResponse({ id, projectId: "project" })); host.store.bind(id, bot);
+    }
+    host.threads.set("lean-child", makeThreadResponse({ id: "lean-child", projectId: "project", parentThreadId: "lean" }));
+    host.threads.set("lean-fork", makeThreadResponse({ id: "lean-fork", projectId: "project", sourceThreadId: "lean" }));
+    const marker = [{ name: "PI_BB_BOT_PROFILE", value: JSON.stringify(profile), reason: "Trim Pi skills and tools for this bot's root thread" }];
+    await expect(resolver(context("lean"))).resolves.toEqual(marker);
+    await expect(resolver(context("lean-child"))).resolves.toEqual([]);
+    await expect(resolver(context("lean-fork"))).resolves.toEqual([]);
+    await expect(resolver(context("bad"))).resolves.toEqual([]);
+    await expect(resolver(context("plain"))).resolves.toEqual([]);
+  });
+
   it("joins explicitly selected work projects but rejects missing projects and stealing conversations", async () => {
     const host = await setup([project(), project("other")]); const a = await host.create("Atlas"); const b = await host.create("Nova");
     await host.harness.behavior.callRpc("conversation_create", { botId: a.id, request: request("other") });

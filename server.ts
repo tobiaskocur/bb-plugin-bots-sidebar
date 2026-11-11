@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { BbPluginApi, PluginAgentConfigurationContext } from "@get-bb/plugin-sdk";
-import type { z } from "zod";
+import { z } from "zod";
 import { rpcContract, stateReadSchema, stateMutationSchema, stateMutationToolSchema, stateMutationResultSchema, normalizeStateMutation, type BotMetadata, type BotStateMutation } from "./contract";
 import { createBotStore, EMPTY_HASHES, nextTimestamp } from "./lib/bot-store";
 import { applyState, BotStateConflictError, createPrivateBotState, stateContent } from "./lib/private-state";
@@ -19,6 +19,7 @@ export type { BotAvatar, BotMetadata, BotSection, ProjectCreateInput } from "./c
 const CHANGED = "project-bots-changed";
 const START_MARKER = /^\[bb-bot-start:([a-f0-9-]{36})\]/;
 const REVERSE_ENGINEER_BOT_ID = "bot_f9f72d36da03455d9dce81b5a418f3da";
+const piProfileSchema = z.strictObject({ skills: z.array(z.string().min(1)).optional(), hideTools: z.array(z.string().min(1)).optional() });
 const sha256 = (content: string) => createHash("sha256").update(content).digest("hex");
 const deterministicSpawnRejection = (error: unknown) => {
   if (!error || typeof error !== "object") return null;
@@ -232,9 +233,13 @@ export default async function plugin(bb: BbPluginApi) {
   bb.providers.experimental_contributeEnv("pi", async ({ threadId }) => {
     if (!threadId) return []; // Provider processes without a thread (model catalog) belong to no bot.
     const thread = await bb.sdk.threads.get({ threadId });
-    return owner(thread) === REVERSE_ENGINEER_BOT_ID
-      ? [{ name: "PI_BB_ENABLE_REA", value: "1", reason: "Enable REA for the Reverse Engineer bot" }]
-      : [];
+    const botId = owner(thread);
+    const env: Array<{ name: string; value: string; reason: string }> = [];
+    if (botId === REVERSE_ENGINEER_BOT_ID) env.push({ name: "PI_BB_ENABLE_REA", value: "1", reason: "Enable REA for the Reverse Engineer bot" });
+    // Context profile: only the bot's own root thread; child threads are workers and keep the full toolset.
+    const profile = botId && !thread.parentThreadId && !thread.sourceThreadId ? piProfileSchema.safeParse(store.get(botId)?.settings.piProfile) : null;
+    if (profile?.success) env.push({ name: "PI_BB_BOT_PROFILE", value: JSON.stringify(profile.data), reason: "Trim Pi skills and tools for this bot's root thread" });
+    return env;
   });
   bb.agents.configure((ctx) => {
     const botId = contextOwner(ctx);
