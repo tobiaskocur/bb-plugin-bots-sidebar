@@ -23,8 +23,9 @@ export function requiredSkillsInstructions(settings: Record<string, unknown>, bu
     }
     let block: string;
     if (text === null) block = `### Skill ${slug}: UNAVAILABLE\nThe file was not found on this machine. Say so in your first line instead of claiming it was loaded.`;
-    else if (text.length > SKILL_MAX_CHARS || used + text.length > budget) block = `### Skill ${slug}: NOT PRE-LOADED (too large)\nRead ${slug}/SKILL.md from the skills directory with the read tool before doing anything else.`;
-    else { block = `### Skill ${slug}\n${text}`; used += block.length; }
+    else if (text.length > SKILL_MAX_CHARS || used + text.length + slug.length + 16 > budget) block = `### Skill ${slug}: NOT PRE-LOADED (too large)\nRead ${slug}/SKILL.md from the skills directory with the read tool before doing anything else.`;
+    else { block = `### Skill ${slug}\n${text}`; used += block.length + 2; }
+    if (text === null || block.startsWith(`### Skill ${slug}: NOT`)) { if (used + block.length + 2 > budget) block = `### Skill ${slug}: not loaded`; used += block.length + 2; }
     blocks.push(block);
   }
   return `\n\n## Required skills (pre-loaded by BB)\nThese skills are mandatory for this bot. Their full text is below, so they count as loaded and need not be read again. Follow them; never report one as "not read".\n\n${blocks.join("\n\n")}`;
