@@ -29,5 +29,6 @@ export function botInstructions(bot: BotMetadata, project?: BotProjectContext, s
   const memory = `\n\n## Memory (MEMORY.md)\n${excerpt(bot.memory, MEMORY_MAX_CHARS)}`;
   const soulBudget = Math.min(SOUL_MAX_CHARS, DYNAMIC_MAX_CHARS - header.length - memory.length);
   const base = header + excerpt(bot.soul, soulBudget) + memory;
-  return base + requiredSkillsInstructions(bot.settings, DYNAMIC_MAX_CHARS - base.length - 600, skillDirs);
+  // Hard invariant: whatever the parts add up to, BB never receives more than its cap.
+  return (base + requiredSkillsInstructions(bot.settings, DYNAMIC_MAX_CHARS - base.length - 600, skillDirs)).slice(0, DYNAMIC_MAX_CHARS);
 }
