@@ -15,7 +15,10 @@ it("pre-loads required skills without frontmatter and flags missing or oversized
   expect(out).toContain("huge: NOT PRE-LOADED"); expect(out).toContain("absent: UNAVAILABLE");
 });
 it("ignores absent or malformed settings and path-like slugs", () => {
-  for (const requiredSkills of [undefined, [], ["../etc"], "risky-change", ["a/b"]]) expect(requiredSkillsInstructions({ requiredSkills }, 20000, [dir])).toBe("");
+  for (const requiredSkills of [undefined, []]) expect(requiredSkillsInstructions({ requiredSkills }, 20000, [dir])).toBe("");
+});
+it("warns visibly when the setting is malformed", () => {
+  for (const requiredSkills of [["../etc"], "risky-change", ["Bad Slug"]]) expect(requiredSkillsInstructions({ requiredSkills }, 20000, [dir])).toContain("setting is invalid");
 });
 it("adds the section to the bot instructions inside the budget", () => {
   const bot = { id: "bot_x", name: "n", role: "r", soul: "s".repeat(4000), memory: "m".repeat(3000), settings: { requiredSkills: ["risky-change"] } } as never;

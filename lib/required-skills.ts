@@ -11,7 +11,9 @@ const defaultDirs = () => [join(homedir(), ".agents", "skills"), join(homedir(),
 
 export function requiredSkillsInstructions(settings: Record<string, unknown>, budget: number, dirs = defaultDirs()) {
   const parsed = requiredSkillsSchema.safeParse(settings.requiredSkills);
-  if (!parsed.success || parsed.data.length === 0) return "";
+  if (settings.requiredSkills === undefined) return "";
+  if (!parsed.success) return "\n\n## Required skills\nThe requiredSkills setting is invalid (expect up to 10 lowercase slugs). No skill was pre-loaded: read the playbook's skills yourself and say so in your first line.";
+  if (parsed.data.length === 0) return "";
   const blocks: string[] = [];
   let used = 0;
   for (const slug of new Set(parsed.data)) {
