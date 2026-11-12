@@ -1,6 +1,7 @@
 import type { BotMetadata } from "../contract";
 import { projectContextInstructions, type BotProjectContext } from "./project-context";
 import { MEMORY_MAX_CHARS } from "./memory-limit";
+import { requiredSkillsInstructions } from "./required-skills";
 
 // Shared by native @bot references and bot tool instructions; dispatch is not messaging.
 export const BOT_TASK_GUIDANCE = "For explicitly requested specialist work (e.g. review a PR), use the task plugin, NOT bb bots message. No pre-existing standalone bot chat is needed. In an existing task, use bb_tasks {action:'start',id:'<same-task-ID>',bot:'<bot-ID>',prompt:'<bounded handoff>'} and follow its delegation permission; never self-enable or create duplicates to bypass it. Outside a task, reuse a suitable task or create one via bb_tasks {action:'add',title:'...',prompt:'<exact repo/PR, scope, sources and expected output>',bot:'<bot-ID>',start:true} only when the user requested execution. A bare mention is not permission to execute. Keep task work under Tasks; no automatic sends, broader permissions or recursive delegation.";
@@ -22,10 +23,11 @@ function excerpt(text: string, budget: number) {
   if (budget < TRUNCATED.length) return text.slice(0, budget);
   return text.length <= budget ? text : text.slice(0, Math.max(0, budget - TRUNCATED.length)) + TRUNCATED;
 }
-export function botInstructions(bot: BotMetadata, project?: BotProjectContext) {
+export function botInstructions(bot: BotMetadata, project?: BotProjectContext, skillDirs?: string[]) {
   const header = `# Bot: ${bot.name.slice(0, 120)}\nBot ID: ${bot.id.slice(0, 128)}\nRole: ${bot.role.slice(0, 80)}${project ? `\n\n## Project relationship\n${excerpt(projectContextInstructions(project), 550)}` : ""}\n\n## Identity (SOUL.md)\n`;
   // Existing oversized memory remains readable through the tool; never trim storage.
   const memory = `\n\n## Memory (MEMORY.md)\n${excerpt(bot.memory, MEMORY_MAX_CHARS)}`;
   const soulBudget = Math.min(SOUL_MAX_CHARS, DYNAMIC_MAX_CHARS - header.length - memory.length);
-  return header + excerpt(bot.soul, soulBudget) + memory;
+  const base = header + excerpt(bot.soul, soulBudget) + memory;
+  return base + requiredSkillsInstructions(bot.settings, DYNAMIC_MAX_CHARS - base.length - 600, skillDirs);
 }
