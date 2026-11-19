@@ -3,15 +3,16 @@ import { useState } from "react";
 import { afterEach, expect, it } from "vitest";
 import { cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
+import { CompactViewportOverrideProvider } from "../components/ui/hooks/use-compact-viewport";
 import { bot, thread } from "./fixtures";
 
 const app = await loadPluginApp(() => import("../app"));
-const Identity = app.threadHeaderActions[0]!.component;
+const Identity = app.threadHeaderRows[0]!.component;
 const publicBot = { id: bot.id, name: bot.name, role: bot.role, avatar: bot.avatar };
 afterEach(cleanup);
 
 it("shows the bound bot, Tobias initial, scoped details and status without write actions", async () => {
-  const slot = renderSlot(app.threadHeaderActions[0]!, { threadId: "one", projectId: "project", isCompactViewport: false }, {
+  const slot = renderSlot(app.threadHeaderRows[0]!, { threadId: "one", projectId: "project", environment: null }, {
     sidebarThreads: { threads: [thread("one", 1, { hasPendingInteraction: true })] },
     rpc: { conversation_identities: () => [{ threadId: "one", bot: publicBot }] },
   });
@@ -30,7 +31,7 @@ it("does not leak the previous pane identity and ignores late results", async ()
   let resolveFirst!: (value: unknown) => void;
   function Host() {
     const [id, setId] = useState("one");
-    return <><button onClick={() => setId("two")}>Switch</button><Identity threadId={id} projectId="project" isCompactViewport /></>;
+    return <><button onClick={() => setId("two")}>Switch</button><CompactViewportOverrideProvider isCompactViewport><Identity threadId={id} projectId="project" environment={null} /></CompactViewportOverrideProvider></>;
   }
   const slot = renderSlot({ component: Host }, {}, { rpc: {
     conversation_identities: (input) => (input as { threadIds: string[] }).threadIds[0] === "one"
@@ -44,7 +45,7 @@ it("does not leak the previous pane identity and ignores late results", async ()
 });
 
 it("reports failed lookup instead of claiming the thread is generic", async () => {
-  const slot = renderSlot(app.threadHeaderActions[0]!, { threadId: "one", projectId: "project", isCompactViewport: false }, {
+  const slot = renderSlot(app.threadHeaderRows[0]!, { threadId: "one", projectId: "project", environment: null }, {
     rpc: { conversation_identities: () => { throw Error("Unavailable"); } },
   });
   await slot.findByRole("button", { name: "Účastníci: Tobias a Identita nedostupná" });

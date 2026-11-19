@@ -4,10 +4,10 @@ import type { BotMetadata } from "../contract";
 
 export function thread(id: string, updatedAt: number, overrides: Partial<PluginSidebarThread> = {}): PluginSidebarThread {
   const row: Omit<PluginSidebarThread, "displayTitle"> = {
-    id, projectId: "project", title: `Conversation ${id}`, titleFallback: null, parentThreadId: null, lifecycleOwnerThreadId: null, sourceThreadId: null, sectionId: null,
+    id, projectId: "project", title: `Conversation ${id}`, titleFallback: null, parentThreadId: null, lifecycleOwnerThreadId: null, sourceThreadId: null, parentNotifications: "auto", sectionId: null,
     status: "idle", runtimeStatus: "idle", queuedWork: "none", pinnedAt: null, pinSortKey: null, archivedAt: null, href: `#/threads/${id}`, isHidden: false,
     originKind: null, originPluginId: null, providerId: "pi", hasPendingInteraction: false,
-    activity: { workflows: 0, backgroundAgents: 0, backgroundCommands: 0, planMode: 0, goals: 0 },
+    activity: { workflows: 0, backgroundAgents: 0, backgroundCommands: 0, planMode: 0 },
     indicator: "none", indicatorLabel: null, isUnread: false, isPinned: false, isArchived: false,
     environment: { id: "env-existing", name: null, branchName: "feature", path: null, isWorktree: true, providerId: null, workspaceDisplayKind: "managed-worktree" },
     host: { id: "host", name: "Local" }, createdAt: updatedAt, updatedAt, lastReadAt: updatedAt, latestAttentionAt: updatedAt,

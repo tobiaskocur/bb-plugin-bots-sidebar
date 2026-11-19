@@ -1,10 +1,9 @@
-import { useRef, useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import {
   experimental_useSidebarThreads,
   useRpc,
 } from "@get-bb/plugin-sdk/app";
-import type { PluginThreadHeaderActionProps } from "@get-bb/plugin-sdk/app";
 import type { rpcContract } from "../contract";
 import { Button } from "./ui/button";
 import {
@@ -58,14 +57,20 @@ export function ResetConversationContextDialog({ threadId, title, onClose }: {
   </Dialog>;
 }
 
-export function ThreadContextReset({ threadId }: PluginThreadHeaderActionProps) {
+let requested: string | null = null;
+const listeners = new Set<() => void>();
+const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
+function setRequested(threadId: string | null) { requested = threadId; listeners.forEach((listener) => listener()); }
+
+/** Header thread action `run`: asks the app overlay to confirm a reset for this thread. */
+export function requestContextReset(threadId: string) { setRequested(threadId); }
+
+/** App overlay that hosts the confirmation for the header "Reset convo" action. */
+export function ContextResetOverlay() {
+  const threadId = useSyncExternalStore(subscribe, () => requested);
   const { threads } = experimental_useSidebarThreads();
-  const [target, setTarget] = useState<{ threadId: string; title: string } | null>(null);
+  if (!threadId) return null;
   const thread = threads.find((entry) => entry.id === threadId);
   const title = thread?.title ?? thread?.titleFallback ?? "Untitled conversation";
-
-  return <>
-    <Button type="button" variant="ghost" className="h-7 px-2 text-xs" aria-label="Reset convo" onClick={() => setTarget({ threadId, title })}>Reset convo</Button>
-    {target ? <ResetConversationContextDialog {...target} onClose={() => setTarget(null)} /> : null}
-  </>;
+  return <ResetConversationContextDialog threadId={threadId} title={title} onClose={() => setRequested(null)} />;
 }

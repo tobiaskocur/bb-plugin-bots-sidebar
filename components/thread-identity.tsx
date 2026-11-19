@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { experimental_useSidebarThreads, useRealtime, useRealtimeConnectionState, useRpc } from "@get-bb/plugin-sdk/app";
-import type { PluginThreadHeaderActionProps } from "@get-bb/plugin-sdk/app";
+import type { ExperimentalThreadHeaderRowProps } from "@get-bb/plugin-sdk/app";
 import type { BotMetadata, rpcContract } from "../contract";
+import { useIsCompactViewport } from "./ui/hooks/use-compact-viewport";
 import { usePortalScopeProps } from "../lib/portal-scope";
 import { BotIcon } from "./bot-icon";
 import { ConversationStatusIcon } from "./conversation-status-icon";
 
 type Identity = Pick<BotMetadata, "id" | "name" | "role" | "avatar">;
 
-export function ThreadIdentity({ threadId, isCompactViewport }: PluginThreadHeaderActionProps) {
+export function ThreadIdentity({ threadId }: ExperimentalThreadHeaderRowProps) {
+  const isCompactViewport = useIsCompactViewport();
   const rpc = useRpc<typeof rpcContract>();
   const scope = usePortalScopeProps();
   const { threads } = experimental_useSidebarThreads();

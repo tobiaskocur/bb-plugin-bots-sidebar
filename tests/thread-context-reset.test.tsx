@@ -9,25 +9,23 @@ afterEach(cleanup);
 
 function mount(clearContext = vi.fn(async () => ({ ok: true as const }))) {
   const current = thread("current", 100);
-  const action = app.threadHeaderActions[1]!;
-  const slot = renderSlot(action, {
-    threadId: current.id,
-    projectId: current.projectId,
-    isCompactViewport: false,
-  }, {
+  const registration = app.threadActions.find((action) => action.id === "conversation-context-reset")!;
+  const overlay = app.appOverlays.find((entry) => entry.id === "conversation-context-reset")!;
+  const slot = renderSlot(overlay, {}, {
     sidebarThreads: { threads: [current] },
     rpc: { conversation_clear_context: clearContext },
   });
-  return { slot, current, clearContext };
+  const action = registration.item({ thread: { id: current.id } as never, data: undefined, sdk: {} as never, navigate: {} as never, experimental_panel: {} as never })!;
+  const open = () => act(() => { void action.run({} as never); });
+  return { slot, current, clearContext, action, open };
 }
 
-it("registers Reset convo after the existing identity action and cancels without resetting", async () => {
-  expect(app.threadHeaderActions.map((action) => action.id)).toEqual([
-    "conversation-identity",
-    "conversation-context-reset",
-  ]);
-  const { slot, current, clearContext } = mount();
-  fireEvent.click(slot.getByRole("button", { name: "Reset convo" }));
+it("registers Reset convo as a header thread action and cancels without resetting", async () => {
+  expect(app.threadHeaderRows.map((row) => row.id)).toEqual(["conversation-identity"]);
+  expect(app.threadActions.find((action) => action.id === "conversation-context-reset")?.placement).toBe("header");
+  const { slot, current, clearContext, action, open } = mount();
+  expect(action.label).toBe("Reset convo");
+  open();
   const dialog = await slot.findByRole("dialog", { name: "Reset conversation context?" });
   expect(dialog.textContent).toContain(current.title);
   expect(dialog.textContent).toContain("Conversation history remains unchanged");
@@ -39,8 +37,8 @@ it("registers Reset convo after the existing identity action and cancels without
 it("resets the exact open conversation once and cannot close while pending", async () => {
   let resolve!: (value: { ok: true }) => void;
   const clearContext = vi.fn(() => new Promise<{ ok: true }>((done) => { resolve = done; }));
-  const { slot, current } = mount(clearContext);
-  fireEvent.click(slot.getByRole("button", { name: "Reset convo" }));
+  const { slot, current, open } = mount(clearContext);
+  open();
   const dialog = await slot.findByRole("dialog", { name: "Reset conversation context?" });
   fireEvent.click(within(dialog).getByRole("button", { name: "Reset context" }));
   const pending = await within(dialog).findByRole("button", { name: "Resetting…" });
@@ -60,8 +58,8 @@ it("keeps reset errors readable and retries the same open conversation", async (
   const clearContext = vi.fn()
     .mockRejectedValueOnce(new Error("Thread is currently busy"))
     .mockResolvedValueOnce({ ok: true as const });
-  const { slot, current } = mount(clearContext);
-  fireEvent.click(slot.getByRole("button", { name: "Reset convo" }));
+  const { slot, current, open } = mount(clearContext);
+  open();
   const dialog = await slot.findByRole("dialog", { name: "Reset conversation context?" });
   fireEvent.click(within(dialog).getByRole("button", { name: "Reset context" }));
   expect((await within(dialog).findByRole("alert")).textContent).toBe("Thread is currently busy");

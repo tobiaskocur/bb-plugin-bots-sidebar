@@ -55,7 +55,7 @@ import { AvatarAppearance } from "./components/avatar-appearance";
 import { BotIcon } from "./components/bot-icon";
 import { SidebarBotIcon } from "./components/sidebar-bot-icon";
 import { ThreadIdentity } from "./components/thread-identity";
-import { ResetConversationContextDialog, ThreadContextReset } from "./components/conversation-context-reset";
+import { ContextResetOverlay, requestContextReset, ResetConversationContextDialog } from "./components/conversation-context-reset";
 import { MEMORY_MAX_CHARS } from "./lib/memory-limit";
 import "./style.css";
 
@@ -987,8 +987,16 @@ function BotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
 }
 
 export default definePluginApp((app) => {
-  app.slots.experimental_threadHeaderAction({ id: "conversation-identity", title: "Účastníci konverzácie", component: ThreadIdentity });
-  app.slots.experimental_threadHeaderAction({ id: "conversation-context-reset", title: "Reset convo", component: ThreadContextReset });
+  app.slots.experimental_threadHeaderRow({ id: "conversation-identity", order: 0, component: ThreadIdentity });
+  app.slots.experimental_threadAction({
+    id: "conversation-context-reset",
+    title: "Reset convo",
+    icon: "RotateCcw",
+    group: "context",
+    placement: "header",
+    item: ({ thread }) => ({ label: "Reset convo", icon: "RotateCcw", run: () => requestContextReset(thread.id) }),
+  });
+  app.slots.experimental_appOverlay({ id: "conversation-context-reset", component: ContextResetOverlay });
   app.slots.experimental_threadList({
     id: "bot-projects",
     title: "Bots Sidebar",
