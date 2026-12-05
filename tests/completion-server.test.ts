@@ -30,6 +30,16 @@ describe("automatic completion", () => {
     expect(await completions()).toEqual(ids.filter((id) => id !== main).sort());
   });
 
+  it("never completes or archives a Tasks conversation, and refuses to complete it by hand", async () => {
+    const { host, ids, main, archived, completions } = await setup();
+    host.store.bindTask(ids[0]!, "task-1");
+    await host.harness.behavior.setSettings({ autoComplete: true, autoArchive: true, autoArchiveAfterDays: 0 });
+    await host.harness.behavior.runSchedule("auto-complete");
+    expect(archived).not.toContain(ids[0]); expect(await completions()).not.toContain(ids[0]); expect(host.threads.get(ids[0]!)!.archivedAt).toBeNull();
+    await expect(host.harness.behavior.callRpc("conversation_complete", { threadId: ids[0], completed: true })).rejects.toThrow(/Task conversations/);
+    expect(main).not.toBe(ids[0]);
+  });
+
   it("reopens a completed conversation when it becomes active", async () => {
     const { host, ids, completions } = await setup();
     await host.harness.behavior.callRpc("conversation_complete", { threadId: ids[0], completed: true });

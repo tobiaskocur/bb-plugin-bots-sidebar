@@ -439,6 +439,7 @@ export default async function plugin(bb: BbPluginApi) {
       return { ok: true } as const;
     }),
     conversation_complete: async ({ threadId, completed }) => {
+      if (store.taskThreadIds().includes(threadId)) throw new Error("Task conversations cannot be completed here.");
       if (!await resolveOwner(threadId, false)) throw new Error("Only bot conversations can be completed.");
       return completion.setCompleted(threadId, completed);
     },

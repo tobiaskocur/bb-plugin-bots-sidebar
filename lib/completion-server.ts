@@ -1,5 +1,6 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { BotStore } from "./bot-store";
+import { standaloneConversations } from "./conversations";
 import { conversationRoots, orderConversations } from "./conversation-order";
 import {
   decideCompletion, descendantIds, hiddenCompletedIds, normalizeCompletionSettings,
@@ -81,7 +82,8 @@ export function createCompletion(bb: BbPluginApi, store: BotStore, publish: () =
       result.push(...page.filter((thread) => thread.archivedAt === null && thread.deletedAt === null && thread.visibility !== "hidden"));
       if (page.length < 100) break;
     }
-    return result;
+    // Tasks/Quick conversations (and their descendants) belong to their panel, never to completion.
+    return standaloneConversations(result, store.taskThreadIds());
   }
 
   function botThreads(threads: readonly SdkThread[]) {
@@ -150,6 +152,7 @@ export function createCompletion(bb: BbPluginApi, store: BotStore, publish: () =
   bb.events.on("interaction.pending", ({ thread }) => { if (reopenCompleted(thread.id)) publish(); });
   bb.events.on("thread.unarchived", ({ thread }) => { if (reopenCompleted(thread.id)) publish(); });
   bb.events.on("thread.deleted", ({ thread }) => {
+    db.prepare("DELETE FROM thread_detached WHERE thread_id = ?").run(thread.id);
     if (db.prepare("DELETE FROM thread_completion WHERE thread_id = ?").run(thread.id).changes) publish();
   });
 
