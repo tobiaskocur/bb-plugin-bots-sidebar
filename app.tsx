@@ -6,6 +6,7 @@ import { useConversationDrop } from "./hooks/use-conversation-drop";
 import { useConversationReorder } from "./hooks/use-conversation-reorder";
 import {
   definePluginApp,
+  experimental_THREAD_INFO_ROW_GROUPS,
   experimental_useSidebarThreadSplit,
   experimental_useSidebarThreads,
   useRealtime,
@@ -21,7 +22,8 @@ import type {
   PluginThreadListProps,
 } from "@get-bb/plugin-sdk/app";
 import type { BotAvatar, BotMetadata, BotSection, ProjectOwner, rpcContract } from "./contract";
-import { orderedBotConversationTree, conversationOwners, conversationTree, standaloneConversations } from "./lib/conversations";
+import { orderedBotConversationTree, conversationOwners, conversationTree, isBusy, splitCompletedConversations, standaloneConversations } from "./lib/conversations";
+import { ConversationRowActions } from "@/components/conversation-row-actions";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -56,6 +58,7 @@ import { BotIcon } from "./components/bot-icon";
 import { SidebarBotIcon } from "./components/sidebar-bot-icon";
 import { ThreadIdentity } from "./components/thread-identity";
 import { ContextResetOverlay, requestContextReset, ResetConversationContextDialog } from "./components/conversation-context-reset";
+import { ThreadBotInfoRow, ThreadBotPromptSection } from "./components/thread-bot-picker";
 import { MEMORY_MAX_CHARS } from "./lib/memory-limit";
 import "./style.css";
 
@@ -119,6 +122,8 @@ function useBotData() {
   const [warnings, setWarnings] = useState<string[]>([]);
   const [personalProjectId, setPersonalProjectId] = useState<string | null>(null);
   const [projectOwners, setProjectOwners] = useState<ProjectOwner[]>([]);
+  const [completions, setCompletions] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const [detachedThreadIds, setDetachedThreadIds] = useState<ReadonlySet<string>>(() => new Set());
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const refreshSequence = useRef(0);
@@ -138,6 +143,8 @@ function useBotData() {
         setWarnings(result.warnings);
         setPersonalProjectId(result.personalProjectId);
         setProjectOwners(result.projectOwners ?? []);
+        setCompletions(new Map((result.completions ?? []).map(({ threadId, completedAt }) => [threadId, completedAt])));
+        setDetachedThreadIds(new Set(result.detachedThreadIds ?? []));
         setLoaded(true);
         setError(null);
         return result;
@@ -155,7 +162,7 @@ function useBotData() {
     previousConnection.current = connectionState;
   }, [connectionState, refresh]);
   useRealtime("project-bots-changed", refresh);
-  return { rpc, bots, hosts, sections, projects, threadBindings, taskThreadIds, warnings, personalProjectId, projectOwners, loaded, error, refresh };
+  return { rpc, bots, hosts, sections, projects, threadBindings, taskThreadIds, warnings, personalProjectId, projectOwners, completions, detachedThreadIds, loaded, error, refresh };
 }
 
 function BotEditor({ target, hosts, sections, projects, bots, projectOwners, onClose, onCreate, onUpdate, onCreateSection, onCreateProject, onBrowseProjects }: ProjectCreationActions & {
@@ -375,13 +382,18 @@ function BranchToggle({ title, count, expanded, childrenId, onToggle }: { title:
 
 type ReorderConversation = (threadId: string, targetThreadId: string, position: "before" | "after") => void;
 
-function ThreadRow({ thread, siblings, childrenByParent, activePath, actions, activeThreadId, onNavigate, onReorder, onNewInWorktree, onFork, onNest, onArchive, onResetContext, reorderDrag }: {
+interface CompletionControls { completed: ReadonlySet<string>; onChange: (thread: PluginSidebarThread, completed: boolean) => void }
+
+function ThreadRow({ thread, siblings, childrenByParent, activePath, actions, activeThreadId, onNavigate, onReorder, onNewInWorktree, onFork, onNest, onArchive, onResetContext, reorderDrag, completion }: {
+  completion: CompletionControls;
   thread: PluginSidebarThread; siblings: PluginSidebarThread[]; childrenByParent: Map<string, PluginSidebarThread[]>; activePath: Set<string>; actions: ConversationActions; activeThreadId: string | null; onNavigate: () => void; onReorder: ReorderConversation; onNewInWorktree: (thread: PluginSidebarThread) => void; onFork: (thread: PluginSidebarThread) => void; onNest: (threadId: string, parentThreadId: string) => void; onArchive: (threadId: string) => void; onResetContext: (thread: PluginSidebarThread) => void; reorderDrag: ReturnType<typeof useConversationReorder>;
 }) {
   const split = experimental_useSidebarThreadSplit(thread.id);
   const children = childrenByParent.get(thread.id) ?? [];
   const branch = useConversationBranch(thread.id, activeThreadId, activePath);
   const title = thread.title ?? thread.titleFallback ?? "Untitled conversation";
+  const completed = completion.completed.has(thread.id);
+  const busy = isBusy(thread);
   const [dropPosition, setDropPosition] = useState<"before" | "after" | "inside" | null>(null);
   const position = (event: DragEvent) => {
     const bounds = event.currentTarget.querySelector(".thread-row")!.getBoundingClientRect();
@@ -409,15 +421,16 @@ function ThreadRow({ thread, siblings, childrenByParent, activePath, actions, ac
     { label: "New conversation in worktree…", action: () => onNewInWorktree(thread) },
     { label: "Fork in same environment…", action: () => onFork(thread) },
     { label: "Move to top", action: () => onReorder(thread.id, siblings[0]!.id, "before"), disabled: siblings[0]?.id === thread.id },
+    { label: completed ? "Mark incomplete" : "Mark complete", action: () => completion.onChange(thread, !completed), disabled: !completed && busy },
   ]}>
-    <div draggable onDragStart={(event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("application/x-bb-thread-id", thread.id); }} className="thread-row flex min-h-7 items-center rounded-md text-xs text-muted-foreground hover:bg-state-hover hover:text-foreground" aria-current={activeThreadId === thread.id ? "page" : undefined} data-active-descendant={!branch.expanded && branch.containsActive}>
+    <div draggable onDragStart={(event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("application/x-bb-thread-id", thread.id); }} className="thread-row flex min-h-7 items-center rounded-md text-xs text-muted-foreground hover:bg-state-hover hover:text-foreground" aria-current={activeThreadId === thread.id ? "page" : undefined} data-active-descendant={!branch.expanded && branch.containsActive} data-completed={completed || undefined}>
       <a {...split.splitProps} onPointerDown={(event) => { split.splitProps.onPointerDown?.(event); reorderDrag.begin(thread, event); }} ref={branch.rowRef} role="link" tabIndex={0} aria-current={activeThreadId === thread.id ? "page" : undefined} onKeyDown={(event) => { if (event.key === "Enter") { actions.open(thread.id, { split: event.metaKey || event.ctrlKey }); onNavigate(); } }} data-sidebar-thread-shortcut-target="" data-sidebar-thread-id={thread.id} className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 py-1 pr-1" onClick={(event) => { event.preventDefault(); actions.open(thread.id, { split: event.metaKey || event.ctrlKey }); onNavigate(); }}>
         <ConversationStatusIcon thread={thread} /><span className="min-w-0 flex-1 truncate">{title}</span>
       </a>
-      <ConversationArchiveButton thread={thread} onArchive={onArchive} />
+      <ConversationRowActions thread={thread} completed={completed} disabled={!completed && busy} onChange={(value) => completion.onChange(thread, value)} onArchive={onArchive} />
       <BranchToggle title={title} count={children.length} expanded={branch.expanded} childrenId={branch.childrenId} onToggle={branch.toggle} />
     </div>
-  </ConversationContextMenu>{children.length ? <ul id={branch.childrenId} className="conversation-children" hidden={!branch.expanded}>{branch.expanded ? children.map((child) => <ThreadRow key={child.id} thread={child} siblings={children} childrenByParent={childrenByParent} activePath={activePath} actions={actions} activeThreadId={activeThreadId} onNavigate={onNavigate} onReorder={onReorder} onNewInWorktree={onNewInWorktree} onFork={onFork} onNest={onNest} onArchive={onArchive} onResetContext={onResetContext} reorderDrag={reorderDrag} />) : null}</ul> : null}</li>;
+  </ConversationContextMenu>{children.length ? <ul id={branch.childrenId} className="conversation-children" hidden={!branch.expanded}>{branch.expanded ? children.map((child) => <ThreadRow key={child.id} thread={child} siblings={children} childrenByParent={childrenByParent} activePath={activePath} actions={actions} activeThreadId={activeThreadId} onNavigate={onNavigate} onReorder={onReorder} onNewInWorktree={onNewInWorktree} onFork={onFork} onNest={onNest} onArchive={onArchive} onResetContext={onResetContext} reorderDrag={reorderDrag} completion={completion} />) : null}</ul> : null}</li>;
 }
 
 function BotGroup({
@@ -447,7 +460,11 @@ function BotGroup({
   onDragEnd,
   dragging,
   conversationDropTarget,
+  completions,
+  onCompletedChange,
 }: {
+  completions: ReadonlyMap<string, number>;
+  onCompletedChange: (thread: PluginSidebarThread, completed: boolean) => void;
   metadata: BotMetadata;
   ownedProjectNames: string[];
   threads: PluginSidebarThread[];
@@ -475,15 +492,22 @@ function BotGroup({
   dragging: boolean;
   conversationDropTarget: "first" | "last" | null;
 }) {
-  const { childrenByParent, activePath, roots } = useMemo(() => orderedBotConversationTree(threads, metadata.threadOrder, activeThreadId), [threads, metadata.threadOrder, activeThreadId]);
+  const [showCompleted, setShowCompleted] = useState(false);
+  const split = useMemo(() => splitCompletedConversations(threads, completions, activeThreadId), [threads, completions, activeThreadId]);
+  const treeThreads = showCompleted ? threads : split.shown;
+  const { childrenByParent, activePath, roots } = useMemo(() => orderedBotConversationTree(treeThreads, metadata.threadOrder, activeThreadId), [treeThreads, metadata.threadOrder, activeThreadId]);
+  // The click target, badge and protected main are the first conversation that is not completed.
+  const shownRoots = useMemo(() => showCompleted ? orderedBotConversationTree(split.shown, metadata.threadOrder).roots : roots, [showCompleted, split.shown, metadata.threadOrder, roots]);
+  const completion: CompletionControls = useMemo(() => ({ completed: split.completed, onChange: onCompletedChange }), [split.completed, onCompletedChange]);
+  useEffect(() => { if (split.hiddenCount === 0) setShowCompleted(false); }, [split.hiddenCount]);
   const conversationsId = useId();
   const reorderDrag = useConversationReorder(threads, onReorder, onNest, metadata.id, roots[0]?.id);
   const dropToTop = conversationDropTarget === "first" || Boolean(reorderDrag.target?.botRow);
   const dropHint = conversationDropTarget === "first" ? "Make first" : conversationDropTarget === "last" ? "Add to end" : dropToTop ? "Drop to make top conversation" : null;
   const portalScope = usePortalScopeProps();
-  const renderThread = (thread: PluginSidebarThread) => <ThreadRow key={thread.id} thread={thread} siblings={roots} childrenByParent={childrenByParent} activePath={activePath} actions={actions} activeThreadId={activeThreadId} onNavigate={onNavigate} onReorder={onReorder} onNewInWorktree={onNewInWorktree} onFork={onFork} onNest={onNest} onArchive={onArchive} onResetContext={onResetContext} reorderDrag={reorderDrag} />;
+  const renderThread = (thread: PluginSidebarThread) => <ThreadRow key={thread.id} thread={thread} siblings={roots} childrenByParent={childrenByParent} activePath={activePath} actions={actions} activeThreadId={activeThreadId} onNavigate={onNavigate} onReorder={onReorder} onNewInWorktree={onNewInWorktree} onFork={onFork} onNest={onNest} onArchive={onArchive} onResetContext={onResetContext} reorderDrag={reorderDrag} completion={completion} />;
   const botSelected = selected || threads.some((thread) => thread.id === activeThreadId);
-  const latest = roots[0];
+  const latest = shownRoots[0];
   const subtitle = [metadata.role, ownedProjectNames.join(", ")].filter(Boolean).join(" · ");
   const subtitleTitle = [metadata.role, ownedProjectNames.length ? `Owned projects: ${ownedProjectNames.join(", ")}` : ""].filter(Boolean).join(" · ");
   const idleVariant = [...metadata.id].reduce((total, character) => total + character.charCodeAt(0), 0) % 3;
@@ -513,13 +537,16 @@ function BotGroup({
         </button>
         <BotNewConversationButton name={metadata.name} onClick={onNewConversation} />
         <button type="button" className="conversation-disclosure" aria-label={`${topicsVisible ? "Collapse" : "Expand"} conversations for ${metadata.name}`} aria-expanded={topicsVisible} aria-controls={conversationsId} onClick={onToggleTopics}>
-          <span className="text-[9px] tabular-nums" aria-hidden="true">{roots.length || ""}</span>
+          <span className="text-[9px] tabular-nums" aria-hidden="true">{shownRoots.length || ""}</span>
           <span className={topicsVisible ? "rotate-90" : ""}><TinyIcon name="chevron" /></span>
         </button>
       </div>
       </RowContextMenu>
       <div id={conversationsId} role="group" aria-label={`Conversations for ${metadata.name}`} className="bot-topics" hidden={!topicsVisible}>
         {topicsVisible ? <ul>{roots.map(renderThread)}</ul> : null}
+        {topicsVisible && split.hiddenCount ? <button type="button" className="completed-toggle" aria-pressed={showCompleted} onClick={() => setShowCompleted((current) => !current)}>
+          {showCompleted ? `Hide ${split.hiddenCount} completed` : `${split.hiddenCount} completed`}
+        </button> : null}
       </div>
       {reorderDrag.drag ? createPortal(<div {...portalScope} ref={reorderDrag.ghostRef} className="conversation-drag-ghost rounded-md border border-border bg-popover px-2 py-1 text-xs text-popover-foreground shadow-md" aria-hidden="true"><div className="truncate">{reorderDrag.drag.title}</div><div className="text-[10px] text-muted-foreground">{reorderDrag.target ? reorderDrag.target.botRow ? "Make top conversation" : reorderDrag.target.position === "inside" ? "Nest conversation" : "Reorder conversation" : "Drag above/below a sibling · Shift to nest"}</div></div>, document.body) : null}
     </section>
@@ -602,7 +629,7 @@ function BotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
   const navigate = useBbNavigate();
   const portalScope = usePortalScopeProps();
   const [conversation, setConversation] = useState<ConversationTarget | null>(null);
-  const { rpc, bots, hosts, sections, projects, threadBindings, taskThreadIds, warnings, personalProjectId, projectOwners, loaded, error, refresh } = useBotData();
+  const { rpc, bots, hosts, sections, projects, threadBindings, taskThreadIds, warnings, personalProjectId, projectOwners, completions, detachedThreadIds, loaded, error, refresh } = useBotData();
   const [actionError, setActionError] = useState<string | null>(null);
   const [assigning, setAssigning] = useState<PluginSidebarThread | null>(null);
   const [resettingContext, setResettingContext] = useState<PluginSidebarThread | null>(null);
@@ -663,7 +690,7 @@ function BotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
     void refresh();
   }, [projectCatalog, refresh]);
   const wakeups = useRef(new Set<string>());
-  const owners = useMemo(() => conversationOwners(sidebar.threads, threadBindings), [sidebar.threads, threadBindings]);
+  const owners = useMemo(() => conversationOwners(sidebar.threads, threadBindings, detachedThreadIds), [sidebar.threads, threadBindings, detachedThreadIds]);
   const assignmentRequests = useRef(new Set<string>());
   const conversationDrop = useConversationDrop((thread, value) => {
     const { botId, placeFirst } = JSON.parse(value) as { botId: string; placeFirst: boolean };
@@ -692,6 +719,20 @@ function BotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
     }
     return result;
   }, [standaloneThreads, owners]);
+  // Viewing a bot's conversation or new work in any of them unfolds the bot.
+  // Only transitions expand it, so the user can still fold it afterwards.
+  const activeOwner = activeThreadId && !taskThreadIds.includes(activeThreadId) ? owners.get(activeThreadId) : undefined;
+  useEffect(() => {
+    if (activeOwner) setShownTopicBots((current) => current.has(activeOwner) ? current : new Set([...current, activeOwner]));
+  }, [activeThreadId, activeOwner]);
+  const busyBotsKey = useMemo(() => [...threadsByBot].filter(([, threads]) => threads.some((thread) => !thread.isArchived && isBusy(thread))).map(([id]) => id).sort().join(" "), [threadsByBot]);
+  const busyBots = useRef(new Set<string>());
+  useEffect(() => {
+    const next = new Set(busyBotsKey ? busyBotsKey.split(" ") : []);
+    const started = [...next].filter((id) => !busyBots.current.has(id));
+    busyBots.current = next;
+    if (started.length) setShownTopicBots((current) => started.every((id) => current.has(id)) ? current : new Set([...current, ...started]));
+  }, [busyBotsKey]);
   const lastActivityByBot = useMemo(() => new Map([...threadsByBot].map(([id, threads]) => [id, threads.reduce((latest, thread) => Math.max(latest, thread.updatedAt, thread.latestAttentionAt), 0)])), [threadsByBot]);
   const hiddenBots = bots.filter((bot) => !pinned.has(bot.id) && bot.hiddenUntilActivity && (lastActivityByBot.get(bot.id) ?? 0) <= (bot.hiddenAt ?? Number.MAX_SAFE_INTEGER));
   const hiddenIds = new Set(hiddenBots.map((bot) => bot.id));
@@ -725,8 +766,16 @@ function BotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
   }
 
   function firstConversation(bot: BotMetadata) {
-    return orderedBotConversationTree((threadsByBot.get(bot.id) ?? []).filter(thread => !locallyArchived.has(thread.id)), bot.threadOrder).roots[0];
+    const threads = (threadsByBot.get(bot.id) ?? []).filter((thread) => !thread.isArchived && !locallyArchived.has(thread.id));
+    return orderedBotConversationTree(splitCompletedConversations(threads, completions, null).shown, bot.threadOrder).roots[0];
   }
+  const setCompleted = useCallback((thread: PluginSidebarThread, completed: boolean) => {
+    setActionError(null);
+    void rpc.call("conversation_complete", { threadId: thread.id, completed }).then(async () => {
+      await refresh();
+      if (completed) toast.success("Conversation completed", { action: { label: "Undo", onClick: () => { void rpc.call("conversation_complete", { threadId: thread.id, completed: false }).then(refresh, reportError); } } });
+    }, reportError);
+  }, [rpc, refresh]);
 
   async function assignConversation(thread: PluginSidebarThread, botId: string, placeFirst?: boolean) {
     if (owners.has(thread.id)) throw new Error("This conversation has already been assigned. Refresh and try again.");
@@ -871,7 +920,7 @@ function BotsSidebar({ activeThreadId, onNavigate }: PluginThreadListProps) {
                 onNewInWorktree={(thread) => openLinked(metadata, "worktree", thread)}
                 onFork={(thread) => openFork(metadata, thread)} onNest={nestConversation} onArchive={archiveThread} onResetContext={setResettingContext}
                 onDragStart={(event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", botId); setDraggedBotId(botId); }}
-                onDragEnd={() => setDraggedBotId(null)} dragging={draggedBotId === botId} conversationDropTarget={outsideDropTarget?.botId === botId ? outsideDropTarget.placeFirst ? "first" : "last" : null} onNavigate={onNavigate} /></div>;
+                onDragEnd={() => setDraggedBotId(null)} dragging={draggedBotId === botId} conversationDropTarget={outsideDropTarget?.botId === botId ? outsideDropTarget.placeFirst ? "first" : "last" : null} onNavigate={onNavigate} completions={completions} onCompletedChange={setCompleted} /></div>;
             
   };
 
@@ -997,6 +1046,10 @@ export default definePluginApp((app) => {
     item: ({ thread }) => ({ label: "Reset convo", icon: "RotateCcw", run: () => requestContextReset(thread.id) }),
   });
   app.slots.experimental_appOverlay({ id: "conversation-context-reset", component: ContextResetOverlay });
+  // These register whichever thread list is active, so any thread can be assigned.
+  app.slots.experimental_threadInfoRow({ id: "thread-bot", group: experimental_THREAD_INFO_ROW_GROUPS.thread, component: ThreadBotInfoRow });
+  // "0_bot" sorts before bb's own sections, so it sits right below the details rows.
+  app.slots.experimental_threadInfoSection({ id: "thread-bot-prompt", group: "0_bot", component: ThreadBotPromptSection });
   app.slots.experimental_threadList({
     id: "bot-projects",
     title: "Bots Sidebar",

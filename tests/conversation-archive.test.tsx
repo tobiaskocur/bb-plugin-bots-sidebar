@@ -1,3 +1,4 @@
+import { expandBot } from "./select-helper";
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
@@ -19,7 +20,7 @@ async function mount(personal: boolean) {
     sidebarThreads: { projects: [{ id: rows[0]!.projectId, name: "Project", isPersonal: personal, href: "#", settingsHref: "#" }], threads: rows },
     rpc: { bots_list: () => ({ bots: personal ? [] : [bot], personalProjectId, hosts: [], sections: [], projects: [], warnings: [], threadBindings: personal ? [] : rows.filter(row => !row.parentThreadId).map(row => ({ threadId: row.id, botId: bot.id })) }) },
   });
-  if (!personal) fireEvent.click(await slot.findByRole("button", { name: "Expand conversations for Test bot" }));
+  if (!personal) await expandBot(slot, "Test bot");
   await slot.findByText("Conversation root");
   return { slot, onNavigate, archived };
 }
@@ -29,9 +30,17 @@ it.each([false, true])("archives the requested parent through BB without navigat
   const link = slot.container.querySelector('[data-sidebar-thread-id="root"]')!;
   const row = link.parentElement!;
   const archive = within(row).getByRole("button", { name: "Archive Conversation root" });
-  expect(archive.closest("a")).toBeNull(); expect(archive.previousElementSibling).toBe(link);
+  expect(archive.closest("a")).toBeNull();
+  // Chats rows have inline archive; bot rows have a complete checkbox with archive in the pop-down below it.
   const disclosure = within(row).getByRole("button", { name: "Expand children of Conversation root" });
-  expect(row.lastElementChild).toBe(disclosure); expect(archive.nextElementSibling).toBe(disclosure);
+  expect(row.lastElementChild).toBe(disclosure);
+  if (personal) { expect(archive.previousElementSibling).toBe(link); expect(archive.nextElementSibling).toBe(disclosure); }
+  else {
+    const actions = disclosure.previousElementSibling!;
+    expect(actions.classList.contains("conversation-actions")).toBe(true); expect(actions.previousElementSibling).toBe(link);
+    expect(actions.firstElementChild?.getAttribute("data-complete-thread-id")).toBe("root");
+    expect(archive.closest(".conversation-actions-menu")?.parentElement).toBe(actions);
+  }
   fireEvent.click(archive, { ctrlKey: true });
   expect(archived).toEqual(["root"]);
   expect(slot.container.querySelector('[data-sidebar-thread-id="root"]')).toBeNull();
