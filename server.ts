@@ -13,7 +13,7 @@ import { registerBotMentions } from "./lib/bot-mentions";
 import { listBotConversations } from "./lib/bot-conversations";
 import { botProjectContext } from "./lib/project-context";
 import { BOT_GUIDANCE, botInstructions } from "./lib/bot-instructions";
-import { MEMORY_MAX_CHARS, validateMemory } from "./lib/memory-limit";
+import { consolidationHint, MEMORY_MAX_CHARS, validateMemory } from "./lib/memory-limit";
 import { createCompletion } from "./lib/completion-server";
 export { rpcContract, avatarSchema } from "./contract";
 export type { BotAvatar, BotMetadata, BotSection, ProjectCreateInput } from "./contract";
@@ -201,8 +201,9 @@ export default async function plugin(bb: BbPluginApi) {
     const current = projects.find((project) => project.id === currentProjectId);
     return { botId: bot.id, target: "project", revision: bot.updatedAt, state: { ...(currentProjectId ? { currentProject: current ? botProjectContext(bot, current, store) : null } : {}), linked: bot.linkedProjectIds.map((id) => ({ id, name: projects.find((project) => project.id === id)?.name ?? "Unavailable project", role: store.projectOwner(id)?.botId === bot.id ? "owner" : "member", ...ownership(id) })), available: available.slice(0, 200), availableCount: available.length } };
   }
+  const memoryHint = (content: string): { consolidate?: string } => { const consolidate = consolidationHint(memoryFacts(content), content.length); return consolidate ? { consolidate } : {}; };
   function documentView(bot: BotMetadata, target: "memory" | "settings", document: { content: string; sha256: string }): StateView {
-    return { botId: bot.id, target, revision: bot.updatedAt, state: target === "memory" ? { ...document, facts: memoryFacts(document.content), characters: document.content.length, maxCharacters: MEMORY_MAX_CHARS } : { sha256: document.sha256, values: JSON.parse(document.content) } };
+    return { botId: bot.id, target, revision: bot.updatedAt, state: target === "memory" ? { ...document, facts: memoryFacts(document.content), characters: document.content.length, maxCharacters: MEMORY_MAX_CHARS, ...memoryHint(document.content) } : { sha256: document.sha256, values: JSON.parse(document.content) } };
   }
   async function readBotState(botId: string, input: z.infer<typeof stateReadSchema>, currentProjectId?: string) {
     return serial(botId, async () => {
