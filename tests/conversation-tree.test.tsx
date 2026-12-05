@@ -42,10 +42,9 @@ it.each([false, true])("children default closed and form nested, independently c
   const toggle = slot.getByRole("button", { name: "Expand children of Conversation root" });
   expect(toggle.textContent?.trim()).toBe("1");
   expect(toggle.parentElement?.lastElementChild).toBe(toggle);
-  expect(toggle.previousElementSibling?.getAttribute("data-archive-thread-id")).toBe("root");
-  const beforeArchive = toggle.previousElementSibling?.previousElementSibling;
-  if (personal) expect(beforeArchive?.getAttribute("data-sidebar-thread-id")).toBe("root");
-  else { expect(beforeArchive?.getAttribute("data-complete-thread-id")).toBe("root"); expect(beforeArchive?.previousElementSibling?.getAttribute("data-sidebar-thread-id")).toBe("root"); }
+  const before = toggle.previousElementSibling;
+  if (personal) { expect(before?.getAttribute("data-archive-thread-id")).toBe("root"); expect(before?.previousElementSibling?.getAttribute("data-sidebar-thread-id")).toBe("root"); }
+  else { expect(before?.classList.contains("conversation-actions")).toBe(true); expect(before?.firstElementChild?.getAttribute("data-complete-thread-id")).toBe("root"); expect(before?.previousElementSibling?.getAttribute("data-sidebar-thread-id")).toBe("root"); }
   expect(slot.container.querySelector(".conversation-disclosure-spacer")).toBeNull();
   fireEvent.click(toggle);
   const child = slot.getByText("Conversation child");

@@ -195,7 +195,7 @@ or reintroduce hover toolbars when making unrelated changes.
   "N completed" toggle below the expanded list. Manually completing covers the subtree;
   un-completing affects only that row. Working rows cannot be completed.
   The first ordered root that is not completed is the bot's main: click target, badge,
-  defaults. Auto-complete (default on, 24 h idle) and auto-archive (default off, N days
+  defaults. Auto-complete (default on, 72 h / 3 days idle) and auto-archive (default off, N days
   after completion; 0 = immediately) are native plugin settings, run every 15 minutes, and
   never touch the main, pinned, or busy conversations. A parent auto-completes only after
   its whole subtree qualifies; auto-archive only archives top-most fully completed subtrees

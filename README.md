@@ -182,7 +182,7 @@ Chief, Sokrates, and Tutor are pinned above a collapsed-by-default **Ďalší bo
   with Undo in the toast. **N completed** below the list shows them again. New
   activity, a question, or queued input reopens it automatically.
 - In Settings → Plugins → Bots Sidebar: **Auto-complete** idle bot conversations
-  (on, 24 hours) and **Auto-archive** completed ones (off, 7 days; 0 archives
+  (on, 72 hours) and **Auto-archive** completed ones (off, 7 days; 0 archives
   immediately). Neither touches a bot's first conversation, pinned conversations,
   or anything working. A parent waits until its whole subtree is idle.
 - Each conversation's right-edge count/chevron reveals only its own children,

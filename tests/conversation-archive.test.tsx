@@ -31,11 +31,16 @@ it.each([false, true])("archives the requested parent through BB without navigat
   const row = link.parentElement!;
   const archive = within(row).getByRole("button", { name: "Archive Conversation root" });
   expect(archive.closest("a")).toBeNull();
-  // Bot rows put the completion checkbox between the link and archive; Chats rows have none.
-  if (personal) expect(archive.previousElementSibling).toBe(link);
-  else { expect(archive.previousElementSibling?.getAttribute("data-complete-thread-id")).toBe("root"); expect(archive.previousElementSibling?.previousElementSibling).toBe(link); }
+  // Chats rows have inline archive; bot rows have a complete checkbox with archive in the pop-down below it.
   const disclosure = within(row).getByRole("button", { name: "Expand children of Conversation root" });
-  expect(row.lastElementChild).toBe(disclosure); expect(archive.nextElementSibling).toBe(disclosure);
+  expect(row.lastElementChild).toBe(disclosure);
+  if (personal) { expect(archive.previousElementSibling).toBe(link); expect(archive.nextElementSibling).toBe(disclosure); }
+  else {
+    const actions = disclosure.previousElementSibling!;
+    expect(actions.classList.contains("conversation-actions")).toBe(true); expect(actions.previousElementSibling).toBe(link);
+    expect(actions.firstElementChild?.getAttribute("data-complete-thread-id")).toBe("root");
+    expect(archive.closest(".conversation-actions-menu")?.parentElement).toBe(actions);
+  }
   fireEvent.click(archive, { ctrlKey: true });
   expect(archived).toEqual(["root"]);
   expect(slot.container.querySelector('[data-sidebar-thread-id="root"]')).toBeNull();
