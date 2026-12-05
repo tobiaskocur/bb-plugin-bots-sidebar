@@ -58,7 +58,7 @@ import { BotIcon } from "./components/bot-icon";
 import { SidebarBotIcon } from "./components/sidebar-bot-icon";
 import { ThreadIdentity } from "./components/thread-identity";
 import { ContextResetOverlay, requestContextReset, ResetConversationContextDialog } from "./components/conversation-context-reset";
-import { ThreadBotInfoRow } from "./components/thread-bot-picker";
+import { ThreadBotInfoRow, ThreadBotPromptSection } from "./components/thread-bot-picker";
 import { MEMORY_MAX_CHARS } from "./lib/memory-limit";
 import "./style.css";
 
@@ -1048,6 +1048,8 @@ export default definePluginApp((app) => {
   app.slots.experimental_appOverlay({ id: "conversation-context-reset", component: ContextResetOverlay });
   // These register whichever thread list is active, so any thread can be assigned.
   app.slots.experimental_threadInfoRow({ id: "thread-bot", group: experimental_THREAD_INFO_ROW_GROUPS.thread, component: ThreadBotInfoRow });
+  // "0_bot" sorts before bb's own sections, so it sits right below the details rows.
+  app.slots.experimental_threadInfoSection({ id: "thread-bot-prompt", group: "0_bot", component: ThreadBotPromptSection });
   app.slots.experimental_threadList({
     id: "bot-projects",
     title: "Bots Sidebar",
