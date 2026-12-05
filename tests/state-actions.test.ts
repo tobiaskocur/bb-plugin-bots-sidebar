@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { backend, hash, PERSONAL_ID, project, request } from "./backend-fixture";
 import { memoryFacts, mutateStateDocument } from "../lib/state-actions";
+import { BOT_GUIDANCE } from "../lib/bot-instructions";
 import { applyState, stateContent } from "../lib/private-state";
 import type { BotStore } from "../lib/bot-store";
 import type { BotStateFile } from "../contract";
@@ -150,6 +151,17 @@ it("limits mutations to the current bot and rejects invalid target/action shapes
   await update({ target: "memory", action: "append", fact: "Only Atlas knows this." });
   expect(host.store.require(bot.id).memory).toContain("Only Atlas knows this.");
   expect(host.store.require(other.id).memory).toBe("");
+});
+
+it("hints at consolidation from 80% full, naming the oldest dated entries, and the guidance asks for dated entries", async () => {
+  const { read, update } = await scope();
+  const small = await update({ target: "memory", action: "append", fact: "2026-01-02 [certain] early" });
+  expect(small.state).not.toHaveProperty("consolidate");
+  const fill = "- 2026-03-04 [likely] newer\n- 2026-01-02 [certain] early\n" + "x".repeat(2400);
+  await update({ target: "memory", action: "overwrite", content: fill, expectedSha256: (await read("memory")).state.sha256 });
+  const hint = (await read("memory")).state.consolidate as string;
+  expect(hint).toMatch(/Consolidate now.*overwrite.*Oldest dated entries: 2026-01-02 \[certain\] early \| 2026-03-04/);
+  expect(BOT_GUIDANCE).toContain("YYYY-MM-DD [certain|likely|unsure]");
 });
 
 it("allows exactly 3000 memory characters and rejects overflow with compaction instructions", async () => {
