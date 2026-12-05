@@ -96,7 +96,7 @@ const conversationCreateResultSchema = z.union([
 ]);
 
 export const rpcContract = defineRpcContract({
-  bots_list: { input: z.null(), output: z.object({ bots: z.array(metadataSchema), hosts: z.array(hostSchema), sections: z.array(sectionSchema), projects: z.array(projectSchema), threadBindings: z.array(z.object({ threadId: id, botId: id }).strict()), taskThreadIds: z.array(id).optional().describe("Tasks-managed threads (task or Quick), excluded from standalone Bots/Chats"), warnings: z.array(z.string()), personalProjectId: id, projectOwners: z.array(projectOwnerSchema).optional() }).strict() },
+  bots_list: { input: z.null(), output: z.object({ bots: z.array(metadataSchema), hosts: z.array(hostSchema), sections: z.array(sectionSchema), projects: z.array(projectSchema), threadBindings: z.array(z.object({ threadId: id, botId: id }).strict()), taskThreadIds: z.array(id).optional().describe("Tasks-managed threads (task or Quick), excluded from standalone Bots/Chats"), warnings: z.array(z.string()), personalProjectId: id, projectOwners: z.array(projectOwnerSchema).optional(), completions: z.array(z.object({ threadId: id, completedAt: z.number() }).strict()).optional() }).strict() },
   conversation_identities: { input: z.object({ threadIds: z.array(id).max(100) }).strict(), output: z.array(z.object({ threadId: id, bot: z.object({ id, name: z.string(), role: z.string(), avatar: avatarSchema }).strict().nullable() }).strict()) },
   capture_send: { input: z.object({ botId: id, text: z.string().trim().min(1).max(5000) }).strict(), output: z.object({ threadId: id.nullable(), delivery: z.enum(["sent", "queued"]).nullable() }).strict() },
   project_browse: { input: projectBrowseInputSchema, output: projectBrowseOutputSchema },
@@ -114,6 +114,7 @@ export const rpcContract = defineRpcContract({
   conversation_link_task: { input: z.object({ threadId: id, taskId: id }).strict(), output: z.object({ ok: z.literal(true) }).strict() },
   conversation_clear_context: { input: z.object({ threadId: id }).strict(), output: z.object({ ok: z.literal(true) }).strict() },
   conversation_fork: { input: z.object({ botId: id, sourceThreadId: id, request: newThreadRequestSchema }).strict(), output: z.object({ threadId: id }).strict() },
+  conversation_complete: { input: z.object({ threadId: id, completed: z.boolean() }).strict(), output: z.object({ ok: z.literal(true), threadIds: z.array(id) }).strict() },
   conversation_nest: { input: z.object({ threadId: id, parentThreadId: id }).strict(), output: z.object({ ok: z.literal(true) }).strict() },
   conversation_reorder: { input: z.object({ botId: id, threadId: id, targetThreadId: id, position: z.enum(["before", "after"]) }).strict(), output: z.object({ ok: z.literal(true) }).strict() },
   conversation_assign: { input: z.object({ botId: id, threadId: id, placeFirst: z.boolean().optional() }).strict(), output: z.object({ ok: z.literal(true) }).strict() },

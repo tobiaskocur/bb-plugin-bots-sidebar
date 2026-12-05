@@ -16,6 +16,7 @@ export function createBotStore(bb: BbPluginApi) {
     "ALTER TABLE bot_starts ADD COLUMN task_id TEXT",
     "ALTER TABLE bot_threads ADD COLUMN quick_chat INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE bot_starts ADD COLUMN quick_chat INTEGER NOT NULL DEFAULT 0",
+    "CREATE TABLE thread_completion (thread_id TEXT PRIMARY KEY, completed_at INTEGER, reopened_at INTEGER)",
   ]);
   const legacySchema = metadataSchema.omit({ stateReady: true, legacyHomeProjectId: true }).extend({ homePath: z.string(), homeProjectId: z.string().nullable() }).strict();
   const raw = (id: string) => db.prepare("SELECT data FROM bots WHERE id = ?").get(id) as { data: string } | undefined;
