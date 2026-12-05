@@ -185,6 +185,9 @@ Chief, Sokrates, and Tutor are pinned above a collapsed-by-default **Ďalší bo
   (on, 72 hours) and **Auto-archive** completed ones (off, 7 days; 0 archives
   immediately). Neither touches a bot's first conversation, pinned conversations,
   or anything working. A parent waits until its whole subtree is idle.
+- Every thread's Info tab shows which bot it belongs to. Pick another bot to
+  move it (with its child conversations), or **No bot** to take it out of the bot. This
+  works whichever sidebar you use.
 - A handoff of a bot conversation (BB's **Continue in new thread** or `bb handoff`)
   stays with that bot and takes the continued conversation's place, so handing off
   the main conversation makes the new thread the main one.

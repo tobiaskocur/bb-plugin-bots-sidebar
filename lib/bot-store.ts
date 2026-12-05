@@ -17,6 +17,8 @@ export function createBotStore(bb: BbPluginApi) {
     "ALTER TABLE bot_threads ADD COLUMN quick_chat INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE bot_starts ADD COLUMN quick_chat INTEGER NOT NULL DEFAULT 0",
     "CREATE TABLE thread_completion (thread_id TEXT PRIMARY KEY, completed_at INTEGER, reopened_at INTEGER)",
+    // A user's explicit "No bot": stops parent/fork inheritance at this thread.
+    "CREATE TABLE thread_detached (thread_id TEXT PRIMARY KEY, detached_at INTEGER NOT NULL)",
   ]);
   const legacySchema = metadataSchema.omit({ stateReady: true, legacyHomeProjectId: true }).extend({ homePath: z.string(), homeProjectId: z.string().nullable() }).strict();
   const raw = (id: string) => db.prepare("SELECT data FROM bots WHERE id = ?").get(id) as { data: string } | undefined;
@@ -57,6 +59,7 @@ export function createBotStore(bb: BbPluginApi) {
     const existing = owner(threadId);
     if (existing && existing !== botId) throw new Error("Conversation already belongs to another bot");
     db.prepare("INSERT OR IGNORE INTO bot_threads(thread_id,bot_id) VALUES (?,?)").run(threadId, botId);
+    db.prepare("DELETE FROM thread_detached WHERE thread_id = ?").run(threadId);
   };
   const taskId = (threadId: string): string | null => (db.prepare("SELECT task_id FROM bot_threads WHERE thread_id = ?").get(threadId) as { task_id: string | null } | undefined)?.task_id ?? null;
   const bindTask = (threadId: string, id: string) => {
@@ -69,6 +72,7 @@ export function createBotStore(bb: BbPluginApi) {
     if (!owner(threadId) || taskId(threadId)) throw new Error("Quick conversation must belong to a bot and not a task");
     db.prepare("UPDATE bot_threads SET quick_chat = 1 WHERE thread_id = ?").run(threadId);
   };
+  const detached = (threadId: string) => db.prepare("SELECT 1 FROM thread_detached WHERE thread_id = ?").get(threadId) !== undefined;
   const ownerQuery = "SELECT p.project_id AS projectId, p.bot_id AS botId, p.assigned_at AS assignedAt FROM bot_project_owners p JOIN bots b ON b.id = p.bot_id WHERE EXISTS (SELECT 1 FROM json_each(b.data, '$.linkedProjectIds') j WHERE j.value = p.project_id)";
   const rawProjectOwner = (projectId: string) => db.prepare("SELECT bot_id AS botId FROM bot_project_owners WHERE project_id = ?").get(projectId) as { botId: string } | undefined;
   const projectOwner = (projectId: string) => db.prepare(`${ownerQuery} AND p.project_id = ?`).get(projectId) as ProjectOwnership | undefined;
@@ -95,7 +99,38 @@ export function createBotStore(bb: BbPluginApi) {
     get, list, save, state, setState, owner, bind, taskId, bindTask, bindQuick,
     // Historical public name: all Tasks-managed conversations, including Quick.
     taskThreadIds: () => (db.prepare("SELECT thread_id FROM bot_threads WHERE task_id IS NOT NULL OR quick_chat = 1").all() as { thread_id: string }[]).map(row => row.thread_id),
-    projectOwner, projectOwners, ownedProjects, saveWithProjects,
+    detached, projectOwner, projectOwners, ownedProjects, saveWithProjects,
+    detachedIds: () => (db.prepare("SELECT thread_id AS threadId FROM thread_detached ORDER BY thread_id").all() as { threadId: string }[]).map((row) => row.threadId),
+    /**
+     * The user's explicit choice of bot for a conversation (and the descendants that
+     * moved with it). Moving or detaching is only ever this deliberate action; routing
+     * never steals. Null detaches the conversation so it no longer inherits a bot.
+     */
+    reassign(threadId: string, threadIds: readonly string[], botId: string | null, projectId: string | null) {
+      return db.transaction(() => {
+        const target = botId ? get(botId) : null;
+        if (botId && !target) throw new Error("Bot no longer exists");
+        const moving = new Set([threadId, ...threadIds]);
+        const previous = new Set([...moving].map(owner).filter((id): id is string => Boolean(id) && id !== botId));
+        for (const id of previous) {
+          const bot = get(id); if (!bot?.threadOrder?.some((entry) => moving.has(entry))) continue;
+          save({ ...bot, threadOrder: bot.threadOrder.filter((entry) => !moving.has(entry)), updatedAt: nextTimestamp(bot.updatedAt) });
+        }
+        const remove = db.prepare("DELETE FROM bot_threads WHERE thread_id = ?");
+        for (const id of moving) remove.run(id);
+        let joined = false;
+        if (target) {
+          joined = projectId !== null && !target.linkedProjectIds.includes(projectId);
+          if (joined) saveWithProjects({ ...target, linkedProjectIds: [...target.linkedProjectIds, projectId!], updatedAt: nextTimestamp(target.updatedAt) });
+          for (const id of moving) bind(id, target.id);
+        } else {
+          db.prepare("INSERT INTO thread_detached(thread_id,detached_at) VALUES (?,?) ON CONFLICT(thread_id) DO UPDATE SET detached_at=excluded.detached_at").run(threadId, Date.now());
+          const undetach = db.prepare("DELETE FROM thread_detached WHERE thread_id = ?");
+          for (const id of threadIds) if (id !== threadId) undetach.run(id);
+        }
+        return { joined, previous: [...previous] };
+      }).immediate();
+    },
     changeProjectRole(id: string, projectId: string, action: "join" | "leave" | "own" | "release") {
       return db.transaction(() => {
         const bot = get(id); if (!bot) throw new Error("Bot no longer exists");

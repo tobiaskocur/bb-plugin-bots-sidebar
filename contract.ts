@@ -30,6 +30,16 @@ export const metadataSchema = z.object({
 export type BotMetadata = z.infer<typeof metadataSchema>;
 export const sectionSchema = z.object({ id, name: z.string().min(1).max(80), order: z.number().int().nonnegative() }).strict();
 export type BotSection = z.infer<typeof sectionSchema>;
+/** Which bot a thread belongs to, for the thread Info row and header picker. */
+export const threadBotSchema = z.object({
+  botId: id.nullable(),
+  /** False when the bot comes from the parent or fork source rather than a binding. */
+  explicit: z.boolean(),
+  /** The user chose "No bot", so the thread no longer inherits one. */
+  detached: z.boolean(),
+  bots: z.array(z.object({ id, name: z.string(), role: z.string(), avatar: avatarSchema, hidden: z.boolean() }).strict()),
+}).strict();
+export type ThreadBot = z.infer<typeof threadBotSchema>;
 const hostSchema = z.object({ id, name: z.string(), connected: z.boolean() }).strict();
 const projectSchema = z.object({ id, name: z.string() }).strict();
 const hostPathSchema = z.string().trim().min(1).max(4096).refine((value) => !value.includes("\0"), "Path must not contain NUL");
@@ -96,7 +106,9 @@ const conversationCreateResultSchema = z.union([
 ]);
 
 export const rpcContract = defineRpcContract({
-  bots_list: { input: z.null(), output: z.object({ bots: z.array(metadataSchema), hosts: z.array(hostSchema), sections: z.array(sectionSchema), projects: z.array(projectSchema), threadBindings: z.array(z.object({ threadId: id, botId: id }).strict()), taskThreadIds: z.array(id).optional().describe("Tasks-managed threads (task or Quick), excluded from standalone Bots/Chats"), warnings: z.array(z.string()), personalProjectId: id, projectOwners: z.array(projectOwnerSchema).optional(), completions: z.array(z.object({ threadId: id, completedAt: z.number() }).strict()).optional() }).strict() },
+  thread_bot: { input: z.object({ threadId: id }).strict(), output: threadBotSchema },
+  conversation_set_bot: { input: z.object({ threadId: id, botId: id.nullable() }).strict(), output: z.object({ ok: z.literal(true), threadIds: z.array(id) }).strict() },
+  bots_list: { input: z.null(), output: z.object({ bots: z.array(metadataSchema), hosts: z.array(hostSchema), sections: z.array(sectionSchema), projects: z.array(projectSchema), threadBindings: z.array(z.object({ threadId: id, botId: id }).strict()), taskThreadIds: z.array(id).optional().describe("Tasks-managed threads (task or Quick), excluded from standalone Bots/Chats"), warnings: z.array(z.string()), personalProjectId: id, projectOwners: z.array(projectOwnerSchema).optional(), detachedThreadIds: z.array(id).optional(), completions: z.array(z.object({ threadId: id, completedAt: z.number() }).strict()).optional() }).strict() },
   conversation_identities: { input: z.object({ threadIds: z.array(id).max(100) }).strict(), output: z.array(z.object({ threadId: id, bot: z.object({ id, name: z.string(), role: z.string(), avatar: avatarSchema }).strict().nullable() }).strict()) },
   capture_send: { input: z.object({ botId: id, text: z.string().trim().min(1).max(5000) }).strict(), output: z.object({ threadId: id.nullable(), delivery: z.enum(["sent", "queued"]).nullable() }).strict() },
   project_browse: { input: projectBrowseInputSchema, output: projectBrowseOutputSchema },
