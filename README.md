@@ -1,5 +1,7 @@
 # Bots Sidebar
 
+Fork of [tobi/bb-bots-sidebar](https://github.com/tobi/bb-bots-sidebar). The upstream repository has no license file, so this fork adds none either.
+
 Bots are identities, not projects or working directories. A bot has a name,
 avatar, operating instructions, memory, and linked projects. Its state stays
 private in BB and follows its conversations through embedded instructions and
