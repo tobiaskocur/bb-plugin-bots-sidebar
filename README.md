@@ -185,6 +185,9 @@ Chief, Sokrates, and Tutor are pinned above a collapsed-by-default **Ďalší bo
   (on, 72 hours) and **Auto-archive** completed ones (off, 7 days; 0 archives
   immediately). Neither touches a bot's first conversation, pinned conversations,
   or anything working. A parent waits until its whole subtree is idle.
+- A handoff of a bot conversation (BB's **Continue in new thread** or `bb handoff`)
+  stays with that bot and takes the continued conversation's place, so handing off
+  the main conversation makes the new thread the main one.
 - Each conversation's right-edge count/chevron reveals only its own children,
   collapsed by default. Opening one of a bot's conversations, or the bot starting
   work, unfolds the bot and reveals the viewed ancestor path. Fold it again and it
