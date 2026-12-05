@@ -205,7 +205,6 @@ describe("private bot identities", () => {
     await expect(host.harness.behavior.callRpc("conversation_create", { botId: a.id, request: request("missing") })).rejects.toThrow(/existing work project/);
     const created = await host.harness.behavior.callRpc("conversation_create", { botId: a.id, request: request(PERSONAL_ID) }) as { threadId: string };
     await expect(host.harness.behavior.callRpc("conversation_assign", { botId: b.id, threadId: created.threadId })).rejects.toThrow(/another bot/);
-    await expect(host.harness.behavior.callRpc("main_set", { botId: b.id, threadId: created.threadId })).rejects.toThrow(/does not belong/);
   });
 });
 

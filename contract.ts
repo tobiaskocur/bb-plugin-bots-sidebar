@@ -131,7 +131,6 @@ export const rpcContract = defineRpcContract({
   section_update: { input: z.object({ sectionId: id, name: z.string().trim().min(1).max(80) }).strict(), output: sectionSchema },
   section_delete: { input: z.object({ sectionId: id }).strict(), output: z.object({ ok: z.literal(true) }).strict() },
   visibility_set: { input: z.object({ botId: id, hiddenUntilActivity: z.boolean() }).strict(), output: metadataSchema },
-  main_set: { input: z.object({ botId: id, threadId: id }).strict(), output: metadataSchema },
   conversation_create: { input: z.object({ botId: id, request: newThreadRequestSchema, makeMain: z.boolean().optional(), taskId: id.optional(), quick: z.boolean().optional(), parentThreadId: id.optional() }).strict(), output: conversationCreateResultSchema },
   conversation_link_task: { input: z.object({ threadId: id, taskId: id }).strict(), output: z.object({ ok: z.literal(true) }).strict() },
   conversation_clear_context: { input: z.object({ threadId: id }).strict(), output: z.object({ ok: z.literal(true) }).strict() },

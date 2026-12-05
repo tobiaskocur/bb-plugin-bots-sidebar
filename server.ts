@@ -374,13 +374,6 @@ export default async function plugin(bb: BbPluginApi) {
     visibility_set: ({ botId, hiddenUntilActivity }) => serial(botId, async () => {
       const bot = store.require(botId); const next = store.save({ ...bot, hiddenUntilActivity, hiddenAt: hiddenUntilActivity ? Date.now() : null, updatedAt: nextTimestamp(bot.updatedAt) }); publish(); return next;
     }),
-    main_set: ({ botId, threadId }) => serial(botId, async () => {
-      if (await resolveOwner(threadId) !== botId) throw new Error("Conversation does not belong to this bot");
-      const thread = await bb.sdk.threads.get({ threadId });
-      if (thread.archivedAt !== null) throw new Error("Restore this conversation before making it main");
-      const latest = store.require(botId);
-      const next = store.save({ ...latest, mainThreadId: threadId, updatedAt: nextTimestamp(latest.updatedAt) }); publish(); return next;
-    }),
     conversation_link_task: async ({ threadId, taskId }) => {
       await bb.sdk.threads.get({ threadId });
       store.bindTask(threadId, taskId); publish(); return { ok: true } as const;
